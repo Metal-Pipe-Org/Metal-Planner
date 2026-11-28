@@ -19,6 +19,6 @@ If you dismiss it, ignore it or act, it always counts as it being acknowledged a
 They are never shown after they expire, the expiry timer starts when the feature is deployed.
 You can only see one every 24 hours. And when there are multiple waiting, you are always shown the newest one you did not yet see.
 
-[New Users] Do not see this
+[[New Users]] Do not see this
 # Ideas
 - a features registry, where you can scroll through all popups
