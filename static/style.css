@@ -2333,18 +2333,21 @@ body.pushward-on .tt-times [data-dep-sec] { cursor: pointer; text-decoration: un
    przybliża się i przesuwa w oknie panelu, a cały panel zwija się do
    nagłówka - tak jak lista propozycji. */
 .scheme-panel {
+    --scheme-right: 16px;
+    --scheme-left: 16px;
     position: fixed;
-    right: 16px;
+    right: var(--scheme-right);
     bottom: 16px;
     z-index: 890;
     display: flex;
     flex-direction: column;
     /* --scheme-w i --scheme-h ustawia uchwyt w rogu (applySchemeSize w app.js). */
     width: var(--scheme-w, min(560px, 45vw));
-    max-width: calc(100vw - 32px);
-    /* Rozmiar zapamiętany na większym ekranie nie wypycha nagłówka z uchwytem
-       pod pływające przyciski - ustępuje samo okno z rysunkiem (SCHEME_TOP
-       w app.js). */
+    max-width: calc(100vw - var(--scheme-right) - var(--scheme-left));
+    /* Górny brzeg zostaje pod pływającymi przyciskami (72 px od góry): nad
+       nimi uchwyt chowałby się pod przyciskiem. Rozmiar zapamiętany na
+       większym ekranie też nie wypycha tam nagłówka - ustępuje samo okno
+       z rysunkiem. */
     max-height: calc(100vh - 88px);
     padding: 6px 8px 8px;
     border-radius: 10px;
@@ -2353,6 +2356,10 @@ body.pushward-on .tt-times [data-dep-sec] { cursor: pointer; text-decoration: un
 }
 
 .scheme-panel[hidden] { display: none; }
+
+/* Formularz leży wyższą warstwą: panel poszerzony przy schowanym formularzu
+   po jego pokazaniu wchodziłby pod niego razem z uchwytem w rogu. */
+body:not(.panel-hidden) .scheme-panel { --scheme-left: calc(var(--sidebar-w) + 32px); }
 
 .scheme-resize {
     position: absolute;
@@ -2382,7 +2389,7 @@ body.pushward-on .tt-times [data-dep-sec] { cursor: pointer; text-decoration: un
 
 /* Panel ⚙ sięga do dołu ekranu - jak okienko z rozkładem, schemat odsuwa się
    w lewo, bo przełącznik eksperymentu siedzi właśnie w tym panelu. */
-body.dev-open .scheme-panel { right: 322px; }
+body.dev-open .scheme-panel { --scheme-right: 322px; }
 
 .scheme-head {
     display: flex;

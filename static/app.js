@@ -5706,10 +5706,6 @@ let schemeSize = uiState.schemeSize || null;
 const SCHEME_MIN_W = 320;
 const SCHEME_MIN_H = 180;
 const SCHEME_EDGE = 16;       // odstęp od brzegu ekranu, jak right/bottom panelu
-// Górny brzeg panelu zostaje pod pływającymi przyciskami (☰ i trybu): nad
-// nimi uchwyt chowałby się pod przyciskiem. To samo 72 px co max-height
-// .scheme-panel w style.css.
-const SCHEME_TOP = 72;
 // Przybliżenie i przesunięcie rysunku w panelu: rysunek
 // bywa kilka razy szerszy niż panel, więc trzeba go dać obejrzeć z bliska.
 const schemeView = {scale: 1, x: 0, y: 0};
@@ -6999,15 +6995,16 @@ function setSchemeCollapsed(collapsed) {
 
 setSchemeCollapsed(schemeCollapsed);
 
-/** Ile miejsca po prawej zabiera schemat na szerokim ekranie - ta sama
-    szerokość co .scheme-panel w style.css: rozmiar z uchwytu albo
-    min(560px, 45vw), najwyżej ekran bez marginesów, i 16 px od brzegu.
-    Liczona z reguły, a nie z panelu, bo przy pierwszym wyszukaniu mapa
-    kadruje się, zanim schemat zdąży się pokazać. */
+/** Ile miejsca po prawej zabiera schemat na szerokim ekranie: szerokość
+    z reguł .scheme-panel w style.css i 16 px od brzegu. Liczona z reguł,
+    a nie z wymiarów panelu, bo przy pierwszym wyszukaniu mapa kadruje się,
+    zanim schemat zdąży się pokazać - a styl schowanego panelu i tak zna
+    jego szerokość. */
 function schemeInset() {
-    if (!setting('scheme-on') || $('scheme-panel').classList.contains('collapsed')) return 0;
-    const width = schemeSize ? schemeSize.w : Math.min(560, innerWidth * 0.45);
-    return Math.min(width, innerWidth - 2 * SCHEME_EDGE) + SCHEME_EDGE;
+    const panel = $('scheme-panel');
+    if (!setting('scheme-on') || panel.classList.contains('collapsed')) return 0;
+    const style = getComputedStyle(panel);
+    return Math.min(parseFloat(style.width), parseFloat(style.maxWidth)) + SCHEME_EDGE;
 }
 
 function applySchemeSize() {
@@ -7029,13 +7026,13 @@ applySchemeSize();
     handle.addEventListener('pointerdown', e => {
         e.preventDefault();
         const rect = panel.getBoundingClientRect();
-        // Pod formularzem (wyższa warstwa) uchwyt byłby nie do złapania.
-        const left = document.body.classList.contains('panel-hidden')
-            ? 0 : sidebar.getBoundingClientRect().right;
+        // Granice stoją w style.css (max-width, max-height panelu) - tam
+        // pilnują ich też przy zmianie okna i pokazaniu formularza.
+        const style = getComputedStyle(panel);
         start = {
             x: e.clientX, y: e.clientY, w: rect.width, h: viewport.clientHeight,
-            maxW: rect.right - left - SCHEME_EDGE,
-            maxH: viewport.clientHeight + rect.top - SCHEME_TOP,
+            maxW: parseFloat(style.maxWidth),
+            maxH: parseFloat(style.maxHeight) - (rect.height - viewport.clientHeight),
         };
         handle.setPointerCapture(e.pointerId);
         hideSchemeTip();
