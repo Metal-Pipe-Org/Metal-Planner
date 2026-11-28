@@ -5699,6 +5699,17 @@ function renderPlan(data, refit) {
 let lastSchemeData = null;
 let schemeLast = null;
 let schemeCollapsed = !!uiState.schemeCollapsed;
+// Szerokość panelu i wysokość okna z rysunkiem ustawione uchwytem w rogu
+// (px); null - rozmiar z reguły w style.css.
+let schemeSize = uiState.schemeSize || null;
+// Mniej nie mieści nagłówka z przyciskami, a rysunek robi się szparą.
+const SCHEME_MIN_W = 320;
+const SCHEME_MIN_H = 180;
+const SCHEME_EDGE = 16;       // odstęp od brzegu ekranu, jak right/bottom panelu
+// Górny brzeg panelu zostaje pod pływającymi przyciskami (☰ i trybu): nad
+// nimi uchwyt chowałby się pod przyciskiem. To samo 72 px co max-height
+// .scheme-panel w style.css.
+const SCHEME_TOP = 72;
 // Przybliżenie i przesunięcie rysunku w panelu: rysunek
 // bywa kilka razy szerszy niż panel, więc trzeba go dać obejrzeć z bliska.
 const schemeView = {scale: 1, x: 0, y: 0};
@@ -6989,13 +7000,64 @@ function setSchemeCollapsed(collapsed) {
 setSchemeCollapsed(schemeCollapsed);
 
 /** Ile miejsca po prawej zabiera schemat na szerokim ekranie - ta sama
-    szerokość co .scheme-panel w style.css: min(560px, 45vw) i 16 px od
-    brzegu. Liczona z reguły, a nie z panelu, bo przy pierwszym wyszukaniu
-    mapa kadruje się, zanim schemat zdąży się pokazać. */
+    szerokość co .scheme-panel w style.css: rozmiar z uchwytu albo
+    min(560px, 45vw), najwyżej ekran bez marginesów, i 16 px od brzegu.
+    Liczona z reguły, a nie z panelu, bo przy pierwszym wyszukaniu mapa
+    kadruje się, zanim schemat zdąży się pokazać. */
 function schemeInset() {
     if (!setting('scheme-on') || $('scheme-panel').classList.contains('collapsed')) return 0;
-    return Math.min(560, innerWidth * 0.45) + 16;
+    const width = schemeSize ? schemeSize.w : Math.min(560, innerWidth * 0.45);
+    return Math.min(width, innerWidth - 2 * SCHEME_EDGE) + SCHEME_EDGE;
 }
+
+function applySchemeSize() {
+    if (!schemeSize) return;
+    const panel = $('scheme-panel');
+    panel.style.setProperty('--scheme-w', `${schemeSize.w}px`);
+    panel.style.setProperty('--scheme-h', `${schemeSize.h}px`);
+}
+
+applySchemeSize();
+
+// Uchwyt w lewym górnym rogu: prawy dolny róg panelu stoi w miejscu, więc
+// przesunięcie kursora w lewo i w górę to tyle samo szerokości i wysokości.
+(() => {
+    const handle = $('scheme-resize');
+    const panel = $('scheme-panel');
+    const viewport = $('scheme-viewport');
+    let start = null;
+    handle.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        const rect = panel.getBoundingClientRect();
+        // Pod formularzem (wyższa warstwa) uchwyt byłby nie do złapania.
+        const left = document.body.classList.contains('panel-hidden')
+            ? 0 : sidebar.getBoundingClientRect().right;
+        start = {
+            x: e.clientX, y: e.clientY, w: rect.width, h: viewport.clientHeight,
+            maxW: rect.right - left - SCHEME_EDGE,
+            maxH: viewport.clientHeight + rect.top - SCHEME_TOP,
+        };
+        handle.setPointerCapture(e.pointerId);
+        hideSchemeTip();
+    });
+    handle.addEventListener('pointermove', e => {
+        if (!start) return;
+        const clamp = (value, max, min) => Math.round(Math.max(min, Math.min(max, value)));
+        schemeSize = {
+            w: clamp(start.w + start.x - e.clientX, start.maxW, SCHEME_MIN_W),
+            h: clamp(start.h + start.y - e.clientY, start.maxH, SCHEME_MIN_H),
+        };
+        applySchemeSize();
+    });
+    const release = () => {
+        if (!start) return;
+        start = null;
+        saveUiState({schemeSize});
+        fitScheme();
+    };
+    handle.addEventListener('pointerup', release);
+    handle.addEventListener('pointercancel', release);
+})();
 
 $('scheme-toggle').addEventListener('click', () => {
     setSchemeCollapsed(!schemeCollapsed);

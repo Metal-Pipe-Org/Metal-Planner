@@ -350,6 +350,9 @@ body.dev-open #flow-panel {
 
 .scheme-viewport { height: 38vh; }
 
+/* Rozmiar zmienia się tylko na komputerze: w doku schemat bierze całą szerokość. */
+.scheme-resize { display: none; }
+
 /* Tablica węzła schematu zostaje, choć dymki tablic chowa okienko w doku
    (reguła wyżej): dotyczy węzła na schemacie, nie kropki na mapie. */
 body:has(#flow-panel:not([hidden])) .scheme-tip:not([hidden]) { display: block; }

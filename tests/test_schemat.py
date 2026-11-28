@@ -538,8 +538,8 @@ def test_panel_schematu_tylko_z_flaga(adres, przegladarka, flaga):
     from tests.test_uklad_telefonu import _wybierz
     elk = []
     context, page = _strona(przegladarka, adres, elk)
-    if flaga:
-        page.evaluate("document.getElementById('scheme-on').checked = true")
+    if not flaga:
+        page.evaluate("document.getElementById('scheme-on').checked = false")
     page.fill("#time", "15:00")
     page.evaluate(f"document.getElementById('date').value = '{_wtorek()}'")
     _wybierz(page, "#start", "Katedra")
@@ -615,7 +615,6 @@ RECZNY = {
 def test_rysunek_grupy_przejazd_podzial_i_strzalki(adres, przegladarka):
     elk = []
     context, page = _strona(przegladarka, adres, elk)
-    page.evaluate("document.getElementById('scheme-on').checked = true")
     page.evaluate("data => renderScheme(data)",
                   {"scheme": RECZNY, "start": "S", "end": "E", "nodes": []})
     page.wait_for_selector("#scheme-panel:not([hidden]) svg", timeout=10000)
@@ -761,7 +760,6 @@ PARY = [{"from": "n0", "to": "n1", "m": 740, "why": "access"},
 def _schemat_z_parami(przegladarka, adres):
     elk = []
     context, page = _strona(przegladarka, adres, elk)
-    page.evaluate("document.getElementById('scheme-on').checked = true")
     page.evaluate("data => renderScheme(data)",
                   {"scheme": {**RECZNY, "pairs": PARY}, "start": "S", "end": "E", "nodes": []})
     page.wait_for_selector("#scheme-panel:not([hidden]) svg", timeout=10000)
