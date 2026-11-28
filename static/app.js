@@ -5702,8 +5702,7 @@ let schemeCollapsed = !!uiState.schemeCollapsed;
 // Szerokość panelu i wysokość okna z rysunkiem ustawione uchwytem w rogu
 // (px); null - rozmiar z reguły w style.css.
 let schemeSize = uiState.schemeSize || null;
-// Mniej nie mieści nagłówka z przyciskami, a rysunek robi się szparą.
-const SCHEME_MIN_W = 320;
+// Niższy rysunek robi się szparą (najmniejsza szerokość stoi w style.css).
 const SCHEME_MIN_H = 180;
 const SCHEME_EDGE = 16;       // odstęp od brzegu ekranu, jak right/bottom panelu
 // Przybliżenie i przesunięcie rysunku w panelu: rysunek
@@ -7004,7 +7003,8 @@ function schemeInset() {
     const panel = $('scheme-panel');
     if (!setting('scheme-on') || panel.classList.contains('collapsed')) return 0;
     const style = getComputedStyle(panel);
-    return Math.min(parseFloat(style.width), parseFloat(style.maxWidth)) + SCHEME_EDGE;
+    const width = Math.min(parseFloat(style.width), parseFloat(style.maxWidth));
+    return Math.max(parseFloat(style.minWidth), width) + SCHEME_EDGE;
 }
 
 function applySchemeSize() {
@@ -7026,11 +7026,12 @@ applySchemeSize();
     handle.addEventListener('pointerdown', e => {
         e.preventDefault();
         const rect = panel.getBoundingClientRect();
-        // Granice stoją w style.css (max-width, max-height panelu) - tam
+        // Granice szerokości i wysokości panelu stoją w style.css - tam
         // pilnują ich też przy zmianie okna i pokazaniu formularza.
         const style = getComputedStyle(panel);
         start = {
             x: e.clientX, y: e.clientY, w: rect.width, h: viewport.clientHeight,
+            minW: parseFloat(style.minWidth),
             maxW: parseFloat(style.maxWidth),
             maxH: parseFloat(style.maxHeight) - (rect.height - viewport.clientHeight),
         };
@@ -7041,7 +7042,7 @@ applySchemeSize();
         if (!start) return;
         const clamp = (value, max, min) => Math.round(Math.max(min, Math.min(max, value)));
         schemeSize = {
-            w: clamp(start.w + start.x - e.clientX, start.maxW, SCHEME_MIN_W),
+            w: clamp(start.w + start.x - e.clientX, start.maxW, start.minW),
             h: clamp(start.h + start.y - e.clientY, start.maxH, SCHEME_MIN_H),
         };
         applySchemeSize();

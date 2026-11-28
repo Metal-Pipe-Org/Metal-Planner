@@ -345,6 +345,7 @@ body.dev-open #flow-panel {
 .scheme-panel {
     position: static;
     width: 100%;
+    min-width: 0;
     max-width: none;
 }
 

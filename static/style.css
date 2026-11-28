@@ -2344,6 +2344,10 @@ body.pushward-on .tt-times [data-dep-sec] { cursor: pointer; text-decoration: un
     /* --scheme-w i --scheme-h ustawia uchwyt w rogu (applySchemeSize w app.js). */
     width: var(--scheme-w, min(560px, 45vw));
     max-width: calc(100vw - var(--scheme-right) - var(--scheme-left));
+    /* Węższy nie mieści nagłówka z przyciskami. Wygrywa z max-width: na
+       wąskim ekranie z otwartym ⚙ panel raczej wejdzie pod formularz, niż
+       zrobi się paskiem. */
+    min-width: 320px;
     /* Górny brzeg zostaje pod pływającymi przyciskami (72 px od góry): nad
        nimi uchwyt chowałby się pod przyciskiem. Rozmiar zapamiętany na
        większym ekranie też nie wypycha tam nagłówka - ustępuje samo okno
