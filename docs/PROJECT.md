@@ -398,16 +398,7 @@ service worker odpowiada za start bez sieci; `pwa.js` spina to z UI —
 rejestruje workera, pokazuje przycisk ⤓ (tylko wtedy, gdy przeglądarka
 faktycznie proponuje instalację) i podmienia front na nowy.
 
-O nowej wersji nie pytamy. Worker robi `skipWaiting()` przy instalacji, więc
-przejmuje stronę od razu, a `pwa.js` łapie `controllerchange` i przeładowuje
-kartę — kod na ekranie jest w tym momencie i tak już stary. Robimy to tylko
-wtedy, gdy nie ma czego zgubić: dopóki użytkownik niczego nie kliknął ani nie
-wpisał. Przeglądarka sprawdza workera właśnie przy wejściu na stronę, więc
-przeładowanie wypada ułamek sekundy po odświeżeniu i wygląda jak jego część.
-Jeśli ktoś zdążył już czegoś szukać, zostawiamy go w spokoju — nowa wersja
-wjedzie przy następnym wejściu, a wywalony w pół drogi formularz jest gorszy
-niż jedno wyszukiwanie na starym froncie. Wymusić sprawdzenie można z panelu
-⚙, który porównuje wersję działającą z tą wydawaną przez serwer.
+O nowej wersji nie pytamy. Worker robi `skipWaiting()` przy instalacji, więc przejmuje stronę od razu, a `pwa.js` łapie `controllerchange` i przeładowuje kartę — kod na ekranie jest w tym momencie i tak już stary. Robimy to tylko wtedy, gdy nie ma czego zgubić: dopóki użytkownik niczego nie kliknął ani nie wpisał. Przeglądarka sprawdza workera przy wejściu na stronę, ale nowy przejmuje ją dopiero po ściągnięciu powłoki, więc przeładowanie wypada kilka sekund po wejściu. Jeśli ktoś zdążył już czegoś szukać, zostawiamy go w spokoju — nowa wersja wjedzie przy następnym wejściu, a wywalony w pół drogi formularz jest gorszy niż jedno wyszukiwanie na starym froncie. Na localhoście (DEV w `sw.js`) przeładowania nie ma wcale: worker podaje tam wszystko z sieci, więc strona od wejścia chodzi na nowym froncie, a nowa wersja przychodzi z każdą poprawką kodu i zmianą gałęzi. Wymusić sprawdzenie można z panelu ⚙, który porównuje wersję działającą z tą wydawaną przez serwer.
 
 Service worker jedzie z **`/sw.js`**, a nie ze `/static/` — zasięg workera
 to jego katalog, więc z `/static/sw.js` nie objąłby strony głównej. Stąd
