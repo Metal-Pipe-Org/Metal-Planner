@@ -9,8 +9,8 @@
     },
     {
       "id": "schemat-domyslnie",
-      "title": "Schemat obok mapy",
-      "description": "Schemat znalezionych tras jest teraz domyślnie włączony. Na komputerze zmienisz jego rozmiar, ciągnąc za lewy górny róg. Jeśli wolisz bez niego, wyłączysz go tutaj.",
+      "title": "Schemat podróży",
+      "description": "Nowy sposób zobaczenia, jakie masz możliwości dojazdu!",
       "place": "#scheme-on"
     }
   ]
