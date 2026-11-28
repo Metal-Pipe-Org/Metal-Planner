@@ -45,3 +45,11 @@ Czytany dosłownie. Zmieniam go tylko na wyraźne polecenie użytkownika.
 30. Folder `.prywatne` w projekcie to osobna kopia repo na gałęzi `Egorex/prywatne`, przeznaczonej tylko na prywatne notatki użytkownika: ten kontrakt, opis procesu pracy z dokumentami i dokumenty projektowe funkcji. Ta gałąź nigdy nie idzie do main ani do PR-a.
 32. W `.prywatne` niczego nie zmieniam, dokumenty tylko czytam. Jedyny wyjątek to ten kontrakt, i to tylko na wyraźne polecenie użytkownika. Commitowanie zmian użytkownika z pkt 31 zostaje.
 31. Pamiętam, żeby regularnie commitować i wypychać zmiany w `.prywatne`: po każdej mojej zmianie tam i za każdym razem, gdy zauważę tam niezacommitowane zmiany użytkownika.
+
+## Dokumenty
+
+Wspólny rdzeń pracy z dokumentami jest w `~/Documents/Claude/workflow/PROCESS.md`; poniżej profil tego projektu. Przy sprzeczności wygrywa ten kontrakt.
+
+33. Obszar użytkownika: to, co widzi i robi pasażer.
+34. Zapis: dokumenty w `.prywatne/Docs`, jeden na funkcję.
+35. Otwarte sprawy w obszarze użytkownika, których dokument nie rozstrzyga, decyduję sam i zgłaszam po wdrożeniu.
