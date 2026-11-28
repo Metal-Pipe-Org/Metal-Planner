@@ -1,1 +1,6 @@
 .DS_Store
+.obsidian/workspace*.json
+.obsidian/cache
+.obsidian/vault-stats.json
+.obsidian/plugins/obsidian-completr/scanned_words.txt
+.trash/

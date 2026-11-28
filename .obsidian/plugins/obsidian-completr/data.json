@@ -1,0 +1,22 @@
+{
+  "characterRegex": "a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻöäüÖÄÜß",
+  "maxLookBackDistance": 50,
+  "autoFocus": true,
+  "autoTrigger": true,
+  "minWordLength": 2,
+  "minWordTriggerLength": 3,
+  "wordInsertionMode": "Ignore-Case & Append",
+  "ignoreDiacriticsWhenFiltering": true,
+  "latexProviderEnabled": false,
+  "latexTriggerInCodeBlocks": true,
+  "latexMinWordTriggerLength": 2,
+  "latexIgnoreCase": false,
+  "fileScannerProviderEnabled": true,
+  "fileScannerScanCurrent": true,
+  "wordListProviderEnabled": true,
+  "frontMatterProviderEnabled": false,
+  "frontMatterTagAppendSuffix": true,
+  "frontMatterIgnoreCase": true,
+  "calloutProviderEnabled": true,
+  "calloutProviderSource": "Completr"
+}
