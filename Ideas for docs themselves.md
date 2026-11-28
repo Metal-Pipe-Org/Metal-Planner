@@ -1,0 +1,1 @@
+plugin that converts [#XXX] into github links
