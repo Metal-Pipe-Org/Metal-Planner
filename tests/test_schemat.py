@@ -800,3 +800,84 @@ def test_klamry_leza_na_prawo_od_wszystkiego_i_nie_nakladaja_sie(adres, przeglad
             assert not (a["napis"]["l"] < b["napis"]["r"] and b["napis"]["l"] < a["napis"]["r"]
                         and a["napis"]["t"] < b["napis"]["b"] and b["napis"]["t"] < a["napis"]["b"])
     context.close()
+
+
+PANEL = """() => {
+    const p = document.getElementById('scheme-panel').getBoundingClientRect();
+    const v = document.getElementById('scheme-viewport');
+    const svg = v.querySelector('svg');
+    const box = svg.viewBox.baseVal;
+    const uchwyt = document.getElementById('scheme-resize').getBoundingClientRect();
+    const trafiony = document.elementFromPoint(uchwyt.x + uchwyt.width / 2, uchwyt.y + uchwyt.height / 2);
+    return {left: p.left, top: p.top, right: p.right, bottom: p.bottom, w: p.width, h: v.clientHeight,
+            skala: Number(svg.style.transform.match(/scale\\(([^)]+)\\)/)[1]),
+            dopasowana: Math.min(1, v.clientWidth / box.width, v.clientHeight / box.height),
+            formularz: document.getElementById('sidebar').getBoundingClientRect().right,
+            uchwyt_dostepny: trafiony !== null && trafiony.id === 'scheme-resize'};
+}"""
+
+
+def _ciagnij_rog(page, dx, dy):
+    uchwyt = page.locator("#scheme-resize").bounding_box()
+    x, y = uchwyt["x"] + uchwyt["width"] / 2, uchwyt["y"] + uchwyt["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + dx, y + dy, steps=5)
+    page.mouse.up()
+    return page.evaluate(PANEL)
+
+
+def test_rozmiar_schematu_z_lewego_gornego_rogu(adres, przegladarka):
+    """Uchwyt w lewym górnym rogu zmienia szerokość panelu i wysokość rysunku,
+    prawy dolny róg stoi w miejscu, a po puszczeniu rysunek mieści się w oknie
+    jak po „Cały schemat w oknie”. Panel nie wchodzi pod formularz ani pod
+    pływające przyciski - także gdy formularz pokaże się dopiero po
+    poszerzeniu - więc uchwyt zawsze da się złapać. Rozmiar przeżywa
+    odświeżenie strony."""
+    context, page = _strona(przegladarka, adres, [])
+
+    def rysuj():
+        page.evaluate("data => renderScheme(data)",
+                      {"scheme": RECZNY, "start": "S", "end": "E", "nodes": []})
+        page.wait_for_selector("#scheme-panel:not([hidden]) svg", timeout=10000)
+
+    rysuj()
+    przed = page.evaluate(PANEL)
+    # Przybliżony rysunek: po puszczeniu uchwytu ma wrócić do dopasowania.
+    page.mouse.move(przed["left"] + 100, przed["bottom"] - 100)
+    page.mouse.wheel(0, -600)
+
+    po = _ciagnij_rog(page, -150, -100)
+    assert (round(po["w"] - przed["w"]), po["h"] - przed["h"]) == (150, 100)
+    assert (po["right"], po["bottom"]) == (przed["right"], przed["bottom"])
+    assert po["skala"] == pytest.approx(po["dopasowana"], abs=1e-5)
+
+    najwiekszy = _ciagnij_rog(page, -5000, -5000)
+    assert najwiekszy["left"] == pytest.approx(najwiekszy["formularz"] + 16, abs=1)
+    assert najwiekszy["top"] == pytest.approx(72, abs=1)
+    assert najwiekszy["uchwyt_dostepny"]
+
+    page.click("#sidebar-toggle")
+    page.wait_for_timeout(400)
+    bez_formularza = _ciagnij_rog(page, -5000, 0)
+    assert bez_formularza["left"] == pytest.approx(16, abs=1)
+    page.click("#sidebar-toggle")
+    page.wait_for_timeout(400)
+    z_formularzem = page.evaluate(PANEL)
+    assert z_formularzem["left"] >= z_formularzem["formularz"] + 16 - 1
+    assert z_formularzem["uchwyt_dostepny"]
+
+    najmniejszy = _ciagnij_rog(page, 5000, 5000)
+    assert (round(najmniejszy["w"]), najmniejszy["h"]) == (320, 180)
+    sredni = _ciagnij_rog(page, -100, -70)
+
+    page.reload()
+    page.wait_for_selector("#start")
+    rysuj()
+    po_odswiezeniu = page.evaluate(PANEL)
+    assert (round(po_odswiezeniu["w"]), po_odswiezeniu["h"]) == (round(sredni["w"]), sredni["h"])
+
+    page.dispatch_event("#scheme-toggle", "click")
+    assert not page.is_visible("#scheme-resize")
+    assert page.errors == []
+    context.close()
