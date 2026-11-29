@@ -412,7 +412,87 @@ body.mode-timetable .tools-sep { display: none; }
 }
 
 #about a:not(.button) { color: var(--accent); }
-#about-report { margin-top: 4px; text-decoration: none; }
+#about-report { margin-top: 4px; }
+
+.feedback-form {
+    margin: 10px 0 4px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface-alt);
+}
+
+.feedback-form[hidden],
+.feedback-error[hidden],
+.feedback-thanks[hidden] { display: none; }
+
+.feedback-label {
+    display: block;
+    margin-bottom: 6px;
+    font-weight: 600;
+}
+
+#feedback-text {
+    display: block;
+    width: 100%;
+    min-height: 92px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    resize: vertical;
+}
+
+#feedback-text:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.feedback-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 8px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.feedback-check input { margin-top: 3px; flex-shrink: 0; }
+
+#about .feedback-info,
+#about .feedback-public {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: var(--ink-soft);
+}
+
+#about .feedback-public { font-weight: 500; }
+
+#about .feedback-error {
+    margin: 8px 0 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: #fdecea;
+    color: #8c2b23;
+    font-size: 13px;
+}
+
+.feedback-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+#about .feedback-thanks {
+    margin: 10px 0 4px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #edf7ed;
+    color: #1e4620;
+    font-size: 14px;
+}
 
 .about-list { margin: 0; padding-left: 18px; }
 .about-list li { margin: 3px 0; }
@@ -779,8 +859,7 @@ body.start-onboard .endpoint-fields .for-end { display: block; }
 }
 
 .endpoint-fields input:focus,
-.place-field input:focus,
-.time-field input:focus {
+.place-field input:focus {
     outline: none;
     border-color: var(--accent);
     background: var(--surface);
@@ -987,62 +1066,254 @@ body.start-onboard .endpoint-fields .for-end { display: block; }
     margin-top: 12px;
 }
 
-.time-field {
+.search-row .button.primary { flex: 1; }
+
+/* Wybór godziny i daty: jedna pastylka, a pod nią kółka (patrz paintWhen).
+   Pola #time i #date leżą obok niewidoczne - czyta z nich wyszukiwanie. */
+.when-sheet[hidden],
+.when-backdrop[hidden] { display: none; }
+
+.when-fields {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.when-chip {
+    position: relative;
     flex: 0 0 auto;
-    flex-direction: column;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.2;
+    padding: 6px 11px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.when-chip:hover { background: #e8edf3; color: var(--ink); }
+.when-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+.when-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface-alt);
+    color: var(--ink);
+    font: inherit;
+    font-size: 14px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.when-pill:hover { background: #e8edf3; }
+.when-pill:disabled { cursor: default; color: var(--ink-soft); }
+.when-pill:disabled:hover { background: var(--surface-alt); }
+.when-caret { color: var(--ink-faint); }
+
+.when-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 4000;
+}
+
+.when-sheet {
+    position: fixed;
+    z-index: 4001;
+    width: 300px;
+    padding: 12px;
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+}
+
+.when-sheet-head {
     display: flex;
-    align-items: stretch;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
-    height: auto;
+    margin-bottom: 8px;
+}
+
+.when-modes {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 8px;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--surface-alt);
+}
+
+.when-mode {
+    flex: 1;
+    height: 32px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.when-mode.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: var(--shadow); }
+.when-mode:disabled { opacity: 0.45; cursor: default; }
+.when-done { height: 34px; margin-left: auto; }
+
+/* Kolumny mają po 5 pozycji wysokości 40 px; wcięcie 80 px u góry i u dołu
+   pozwala stanąć w środkowym pasku także pierwszej i ostatniej pozycji. */
+.when-wheels {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1.6fr 1fr 1fr;
+    height: 200px;
+}
+
+.when-wheel {
+    overflow-y: auto;
+    padding: 80px 0;
+    scroll-snap-type: y mandatory;
+    scrollbar-width: none;
+    outline: none;
+    -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+    mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+}
+
+.when-wheel::-webkit-scrollbar { display: none; }
+.when-wheel:focus-visible { background: rgba(37, 99, 235, 0.05); }
+
+.when-item {
+    height: 40px;
+    line-height: 40px;
+    text-align: center;
+    scroll-snap-align: center;
+    color: var(--ink-soft);
+    font-size: 17px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+}
+
+.when-item.on { color: var(--ink); font-weight: 600; }
+
+.when-band {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 80px;
+    height: 40px;
+    border-radius: 8px;
+    background: rgba(37, 99, 235, 0.08);
+    pointer-events: none;
+}
+
+/* Na komputerze okienko bez kół: pole godziny do wpisania i dni do kliknięcia
+   (patrz openDesk). */
+.when-sheet.when-desk:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    width: 320px;
+    max-width: calc(100vw - 16px);
+}
+
+.when-desk-body { min-height: 0; overflow-y: auto; padding: 3px; margin: -3px; }
+.when-sheet:focus { outline: none; }
+
+.when-desk-time {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.when-time {
+    width: 92px;
+    height: 40px;
     padding: 0 10px;
     border: 1px solid var(--line);
     border-radius: 10px;
     background: var(--surface-alt);
-    color: var(--ink-faint);
-    font-size: 12.5px;
+    color: var(--ink);
+    font: inherit;
+    font-size: 20px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
 }
 
-.time-row {
+.when-time:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.when-time.bad { border-color: #dc2626; outline-color: #dc2626; }
+
+.when-cal {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 3px;
+    margin-bottom: 10px;
+}
+
+.when-cal-head {
+    text-align: center;
+    color: var(--ink-faint);
+    font-size: 11px;
+    line-height: 18px;
+}
+
+.when-cal-off { height: 34px; }
+
+.when-day {
+    position: relative;
+    height: 34px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: var(--surface-alt);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+/* Dziś - obwódka; wybrany dzień - wypełniony. */
+.when-day.today { border-color: var(--accent); }
+
+.when-cal-month {
+    position: absolute;
+    top: 1px;
+    left: 0;
+    right: 0;
+    color: var(--ink-faint);
+    font-size: 9px;
+    line-height: 10px;
+}
+
+.when-day.on .when-cal-month { color: rgba(255, 255, 255, 0.85); }
+.when-day:has(.when-cal-month) { padding-top: 9px; }
+
+.when-day:hover { background: #e8edf3; color: var(--ink); }
+.when-day.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.when-day:focus-visible,
+.when-mode:focus-visible,
+.when-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.when-desk-foot {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
 }
-
-.day-panel {
-    margin-top: 6px;
-    padding-top: 8px;
-    padding-bottom: 8px;
-}
-
-.day-panel.hidden {
-    display: none;
-}
-
-.time-field input {
-    border: none;
-    background: none;
-    font: inherit;
-    font-size: 14px;
-    color: var(--ink);
-    padding: 0;
-}
-
-.time-now-button {
-    flex: 0 0 auto;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--surface);
-    color: var(--ink-soft);
-    font: inherit;
-    font-size: 11px;
-    padding: 3px 6px;
-    cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease;
-}
-
-.time-now-button:hover { background: #e8edf3; color: var(--ink); }
-
-.search-row .button.primary { flex: 1; }
 
 /* ----------------------------------------------------- lista propozycji --- */
 
@@ -1679,6 +1950,13 @@ body.routes-off #results .notice.loading { display: none; }
 .vehicle-marker.train { background: var(--lc, var(--train)); }
 .vehicle-marker.cable { background: var(--cable); }
 .vehicle-marker.other { background: var(--lc, var(--other)); }
+
+/* Kanał MPK od dawna podaje pojazd w tym samym miejscu, choć ten jedzie dalej
+   (patrz vehicles._mark_stale) - kółko zostaje, ale nie udaje aktualnego. */
+.vehicle-marker.stale {
+    opacity: 0.45;
+    filter: grayscale(0.7);
+}
 
 /* Kropka „tu jesteś" (#410): niebieska z białą obwódką jak w aplikacjach map. */
 .you-are-here {
@@ -3005,8 +3283,8 @@ body.mode-timetable .time-headline { display: none; }
     border-color: #263238;
 }
 
-/* Pole szukania (z ✕ czyszczącym w środku), a pod nim czas -
-   ten sam .time-field, co w wyszukiwarce, na całą szerokość karty. Lista
+/* Pole szukania (z ✕ czyszczącym w środku), a pod nim pastylka godziny -
+   ta sama, co w wyszukiwarce. Lista
    podpowiedzi kotwiczy się do .tt-top, więc ma szerokość całego wiersza. */
 .tt-top {
     position: relative;
@@ -3029,26 +3307,15 @@ body.mode-timetable .time-headline { display: none; }
     gap: 8px;
 }
 
-.tt-time-row .time-field { flex: 1 1 0; min-width: 0; }
+.tt-time-row .tt-when { flex: 1 1 0; min-width: 0; }
 
 .tt-top .ac-list { top: 48px; }
 
-/* Wysokość pola szukania (44 px) - także w rozkładzie linii, gdzie w ramce
-   została sama data. Godzina i data stoją obok siebie w jednej ramce, bez
-   rozwijania; rozkład linii nie ma godziny, więc zostaje w nim sama data,
-   bez „teraz". */
-.tt-top .time-field {
+.tt-when {
     position: relative;
-    box-sizing: border-box;
-    min-height: 44px;
-    padding-top: 3px;
-    padding-bottom: 3px;
-    flex-direction: row;
+    display: flex;
     align-items: center;
-    gap: 14px;
 }
-
-.time-field.date-only .tt-hour-row { display: none; }
 
 /* Kółko ładowania siedzi w ramce czasu, przy prawej krawędzi - przycisku
    "Pokaż" nie ma, więc nie ma go gdzie postawić, a szukanie musi być widoczne. */

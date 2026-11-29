@@ -187,7 +187,7 @@ const phoneLayout = (() => {
 
         // Zwija się przy pierwszym wyniku, nie przy samym kliknięciu
         // „Szukaj": przy błędzie formularz zostaje do poprawki.
-        document.addEventListener('planner:found', () => {
+        document.addEventListener('planner:found', event => {
             const B = window.plannerBridge;
             const onboard = document.body.classList.contains('start-onboard');
             const endText = document.getElementById('end').value;
@@ -208,7 +208,8 @@ const phoneLayout = (() => {
             }
             const time = document.createElement('span');
             time.className = 'search-summary-time';
-            time.textContent = ', ' + timeText;
+            time.textContent = ', ' + (event.detail.arrive ? 'na ' : '') + timeText
+                + (event.detail.day ? ', ' + event.detail.day : '');
             summary.replaceChildren(route, time, busy);
 
             if (card.contains(document.activeElement)) document.activeElement.blur();

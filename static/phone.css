@@ -363,8 +363,21 @@ body.view-map .place-button {
 
 .start-mode { display: none; }
 
-.time-row > span:first-child { display: none; }
+/* Kółko ładowania na „Szukaj" przepychało ✕ poza kartę na każdym telefonie:
+   przycisk ma się kurczyć, a nie pchać sąsiadów. */
 .search-row .button.primary { min-width: 0; padding: 0 12px; }
+
+/* Kółka wysuwają się od dołu ekranu. */
+.when-chip { padding: 7px 12px; }
+.when-backdrop { background: rgba(16, 32, 48, 0.35); }
+.when-sheet {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    padding: 14px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    border-radius: var(--radius) var(--radius) 0 0;
+}
 
 .vehicle-toggle {
     display: flex;
