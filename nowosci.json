@@ -8,6 +8,12 @@
       "place": "#line-colors"
     },
     {
+      "id": "feedback-z-aplikacji",
+      "title": "Chcemy Twój feedback",
+      "description": "Wysyłanie feedbacku stało się prostsze, zachęcamy do korzystania zawsze, gdy masz coś do przekazania dla nas.",
+      "place": "#about-toggle"
+    },
+    {
       "id": "schemat-domyslnie",
       "title": "Schemat podróży",
       "description": "Nowy sposób zobaczenia, jakie masz możliwości dojazdu!",

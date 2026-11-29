@@ -412,7 +412,87 @@ body.mode-timetable .tools-sep { display: none; }
 }
 
 #about a:not(.button) { color: var(--accent); }
-#about-report { margin-top: 4px; text-decoration: none; }
+#about-report { margin-top: 4px; }
+
+.feedback-form {
+    margin: 10px 0 4px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface-alt);
+}
+
+.feedback-form[hidden],
+.feedback-error[hidden],
+.feedback-thanks[hidden] { display: none; }
+
+.feedback-label {
+    display: block;
+    margin-bottom: 6px;
+    font-weight: 600;
+}
+
+#feedback-text {
+    display: block;
+    width: 100%;
+    min-height: 92px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    resize: vertical;
+}
+
+#feedback-text:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.feedback-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 8px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.feedback-check input { margin-top: 3px; flex-shrink: 0; }
+
+#about .feedback-info,
+#about .feedback-public {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: var(--ink-soft);
+}
+
+#about .feedback-public { font-weight: 500; }
+
+#about .feedback-error {
+    margin: 8px 0 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: #fdecea;
+    color: #8c2b23;
+    font-size: 13px;
+}
+
+.feedback-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+#about .feedback-thanks {
+    margin: 10px 0 4px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #edf7ed;
+    color: #1e4620;
+    font-size: 14px;
+}
 
 .about-list { margin: 0; padding-left: 18px; }
 .about-list li { margin: 3px 0; }
@@ -1041,6 +1121,23 @@ body.start-onboard .endpoint-fields .for-end { display: block; }
 }
 
 .time-now-button:hover { background: #e8edf3; color: var(--ink); }
+
+/* „Odjazd"/„Przyjazd" przed godziną (#265): wygląda jak dawny napis, a że
+   się przełącza, mówi podkreślenie. Włączony „Przyjazd" ma kolor, żeby nie
+   przeoczyć, że godzina znaczy coś innego niż zwykle. */
+.time-mode-button {
+    flex: 0 0 auto;
+    border: none;
+    background: none;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+.time-mode-button[aria-pressed="true"] { color: var(--accent, #1a73e8); font-weight: 600; }
+.time-mode-button:disabled { cursor: default; text-decoration: none; }
 
 .search-row .button.primary { flex: 1; }
 
@@ -1679,6 +1776,13 @@ body.routes-off #results .notice.loading { display: none; }
 .vehicle-marker.train { background: var(--lc, var(--train)); }
 .vehicle-marker.cable { background: var(--cable); }
 .vehicle-marker.other { background: var(--lc, var(--other)); }
+
+/* Kanał MPK od dawna podaje pojazd w tym samym miejscu, choć ten jedzie dalej
+   (patrz vehicles._mark_stale) - kółko zostaje, ale nie udaje aktualnego. */
+.vehicle-marker.stale {
+    opacity: 0.45;
+    filter: grayscale(0.7);
+}
 
 /* Kropka „tu jesteś" (#410): niebieska z białą obwódką jak w aplikacjach map. */
 .you-are-here {
