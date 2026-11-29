@@ -51,7 +51,7 @@ Wspólny sposób pracy na GitHubie: branche, pull requesty, review Claude'a, iss
 28. Koniec pracy Claude'a ogłasza ping na Discordzie, który prowadzi do komentarza z odpowiedzią. Issue, którym się zajmował, dostaje label `claude` — to sam znacznik, niczego nie uruchamia.
 29. Bycie assignee w issue znaczy, że nad nim pracujesz albo będziesz pracować. Gdy issue ma kilku assignees, ustalają między sobą, jak dzielą pracę, żeby nie robić tego samego dwa razy. **Nie pracujesz na issue, nie będąc przypisanym!**
 30. Gdy chcesz pracować nad issue przypisz się do niego. Jeżeli kończysz pracę nad issue, a go nie zamykasz (np. zmiana planów), usuń się z jego assignees.
-31. „Zgłoś problem” w aplikacji (klik w ikonę → „O aplikacji”) otwiera nowe issue z wpisaną wersją, urządzeniem i adresem strony. Issues od osób spoza zespołu dostają label `external`. Żeby zgłosić, trzeba mieć konto na GitHubie.
+31. „Wyślij feedback” w aplikacji (klik w ikonę → „O aplikacji”) otwiera formularz w aplikacji i zakłada issue przez API GitHuba bez konta na GitHubie — z wersją, urządzeniem, rozmiarem ekranu, zmienionymi ustawieniami spod ⚙ oraz (gdy pasażer zostawi zaznaczony checkbox) adresem otwartego wyszukiwania. Issues z formularza i od osób spoza zespołu dostają label `external` od automatu.
 
 ### Labels
 
