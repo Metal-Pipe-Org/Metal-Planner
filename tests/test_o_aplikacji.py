@@ -39,7 +39,7 @@ def test_tryb_deweloperski_wlacza_jedynka(monkeypatch):
 def test_karta_dla_wszystkich_bez_linkow_zespolu():
     html = _index(dev_mode=False)
     assert 'id="about"' in html
-    assert "Zgłoś problem" in html
+    assert "Wyślij feedback" in html
     assert "nieoficjalna" in html
     # Regulamin API Open Data PLK (pkt 3.3) wymaga tej nazwy przy publikacji danych.
     assert "PKP Polskie Linie Kolejowe S.A." in html
