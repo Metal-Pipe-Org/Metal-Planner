@@ -17,18 +17,11 @@ if ('serviceWorker' in navigator) {
 
        Robimy to tylko wtedy, gdy nie ma czego zgubić: dopóki użytkownik
        niczego nie kliknął ani nie wpisał. Przeglądarka sprawdza workera
-       przy wejściu na stronę, ale nowy przejmuje ją dopiero po ściągnięciu
-       powłoki, więc przeładowanie wypada kilka sekund po wejściu. Jeśli ktoś
+       właśnie przy wejściu na stronę, więc w praktyce przeładowanie wypada
+       ułamek sekundy po odświeżeniu i wygląda jak jego część. Jeśli ktoś
        zdążył już czegoś szukać, zostawiamy go w spokoju - nowa wersja i tak
        wjedzie przy następnym wejściu, a wywalony w pół drogi formularz jest
-       gorszy niż jedno wyszukiwanie na starym froncie.
-
-       Na localhoście worker oddaje wszystko nasze prosto z sieci (DEV
-       w sw.js), więc strona od wejścia chodzi na nowym froncie i nie ma czego
-       podmieniać. A tam nową wersją jest każda poprawka kodu i każda zmiana
-       gałęzi: przeładowanie przerywało wyszukiwanie z adresu i trafiało
-       w pierwsze kliknięcie, które przepadało razem ze starą stroną. */
-    const DEV = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+       gorszy niż jedno wyszukiwanie na starym froncie. */
     let touched = false;
     const markTouched = () => { touched = true; };
     window.addEventListener('pointerdown', markTouched, {once: true, capture: true});
@@ -36,7 +29,7 @@ if ('serviceWorker' in navigator) {
 
     let reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!hadController || DEV || touched || reloading) return;
+        if (!hadController || touched || reloading) return;
         reloading = true;
         location.reload();
     });
