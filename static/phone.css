@@ -9,7 +9,7 @@
    - na mapie: moje miejsca przy lewej krawędzi (przed wyszukaniem) i jeden
      przycisk warstw z liczbą włączonych przy prawej;
    - po wyszukaniu: pionowa pigułka widoków w prawym dolnym rogu (Schemat · Mapa · Trasy
-     w Podróży, Tekst · Mapa w Rozkładach), a na mapie pod nią dok (#map-dock);
+     w Podróży, Rozkład · Mapa w Rozkładach), a na mapie obok niej pasek najszybszej trasy;
    - na dole stałe zakładki: Podróż · Rozkłady · Więcej. */
 
 :root {
@@ -60,12 +60,19 @@ html, body {
     -webkit-tap-highlight-color: transparent;
 }
 
-.tab svg {
+.tab svg,
+.tab .tab-logo {
     width: 23px;
     height: 23px;
 }
 
+.tab .tab-logo {
+    border-radius: 5px;
+    opacity: 0.8;
+}
+
 .tab.active { color: var(--accent); }
+.tab.active .tab-logo { opacity: 1; }
 
 .icon-button.floating,
 .leaflet-control-zoom { display: none; }
@@ -92,18 +99,25 @@ body.has-tt-result.mode-timetable:not(.tab-more) #view-pill {
     display: flex;
 }
 
-/* Na mapie pod pigułką bywa dok (#time-headline i #flow-panel) - pigułka staje
-   nad nim, żeby nie zasłaniać tablicy odjazdów ani jej ✕. */
+/* Gdy i schemat, i propozycje tras są wyłączone, w Podróży zostaje sama mapa. */
+body.scheme-off.routes-off:not(.mode-timetable):not(.tab-more) #view-pill {
+    display: none;
+}
+
+/* Na mapie pod pigułką bywa otwarta tablica odjazdów (#flow-panel) - pigułka
+   staje nad nią, żeby nie zasłaniać jej ani jej ✕. Pasek najszybszej trasy
+   (#time-headline) stoi obok pigułki i jej nie podnosi. */
 body.view-map #view-pill {
     bottom: calc(var(--tabs-h) + var(--dock-offset, 0px) + 12px);
 }
 
 body.mode-timetable #view-pill .trip-only,
+body.scheme-off:not(.mode-timetable) #view-pill [data-view="scheme"],
 body.routes-off:not(.mode-timetable) #view-pill [data-view="list"] {
     display: none;
 }
 
-/* W Rozkładach pigułka ma kolejność Tekst · Mapa (w Podróży: Schemat · Mapa · Trasy). */
+/* W Rozkładach pigułka ma kolejność Rozkład · Mapa (w Podróży: Schemat · Mapa · Trasy). */
 body.mode-timetable #view-pill [data-view="list"] { order: -1; }
 
 #view-pill button {
@@ -177,7 +191,7 @@ body.view-map.mode-timetable:not(.has-tt-result) #tt-results:has(> .notice.error
     display: block;
 }
 
-/* Widok listy (Trasy / Tekst): pełny ekran na własnym tle, bez zwężania kart,
+/* Widok listy (Trasy / Rozkład): pełny ekran na własnym tle, bez zwężania kart,
    ale z zapasem miejsca wysokości pigułki na końcu przewijania. */
 body.view-list #sidebar { background: var(--sheet); }
 
@@ -187,17 +201,25 @@ body.view-list .results {
 
 body.view-list .results-head h2 { text-shadow: none; }
 
+/* Na telefonie listę przełącza „Trasy" w pigułce, więc nagłówek listy nie ma
+   przycisku zwijania (a zapisane z komputera zwinięcie nie chowa tu kart). */
+#results-toggle { display: none; }
+#results.collapsed .results-body { display: block; }
+
 /* ------------------------------------------- warstwy i moje miejsca --- */
 
 body:not(.view-map) .layer-bar,
 body.tab-more .layer-bar,
 body.view-map.layers-off .layer-bar { display: none; }
 
+/* Warstwy i moje miejsca żyją w kontekście #sidebar (z-index: 1000), więc nad
+   mapą stoją zawsze, a niższy z-index od .ac-list (30) sprawia, że lista
+   podpowiedzi nigdy nie chowa się pod nimi. */
 body.view-map .layer-bar {
     position: fixed;
     top: calc(var(--panel-bottom, 0px) + 8px);
     right: 10px;
-    z-index: 980;
+    z-index: 20;
     display: flex;
     flex-direction: column;
     align-items: flex-end;
@@ -324,7 +346,7 @@ body.view-map .places-bar {
     position: fixed;
     top: calc(var(--panel-bottom, 0px) + 8px);
     left: 10px;
-    z-index: 960;
+    z-index: 10;
     flex-direction: row;
     gap: 8px;
 }
@@ -479,14 +501,28 @@ body.start-onboard .search-row { margin-top: 10px; }
 
 body.search-collapsed .search-card,
 body.tt-collapsed .timetable-card { padding: 0; }
+body.search-collapsed:not(.mode-timetable) .search-card { display: flow-root; }
 
-body.search-collapsed .search-card > :not(.search-summary-bar),
+body.search-collapsed .search-card > :not(.search-summary-bar):not(.trip-fields),
 body.tt-collapsed .timetable-card > :not(.tt-summary-bar) { display: none; }
 
-/* Pytanie o przystanek (#200) przychodzi razem z wyszukaniem, które zwija
-   kartę - w zwiniętej zniknęłoby, zanim ktoś je przeczyta. */
+/* .trip-fields oplata pola startu/celu i ostrzeżenie #ob-warn: po zwinięciu
+   chowamy pola, ale zostawiamy #ob-warn, żeby pasażer widział je jak na main. */
+body.search-collapsed .search-card > .trip-fields { display: contents; }
+body.search-collapsed .search-card #onboard-fields:not([hidden]),
+body.search-collapsed .search-card #ob-summary:not([hidden]),
+body.search-collapsed .search-card .trip-fields > .endpoints { display: none; }
+
+/* Pytanie o przystanek (#200) i ostrzeżenie w trybie „w pojeździe" (#231)
+   przychodzą razem z wyszukaniem, które zwija kartę - w zwiniętej zniknęłyby,
+   zanim ktoś je przeczyta. */
 body.search-collapsed .search-card > .locate-offer:not([hidden]) {
     display: flex;
+    margin: 0 8px 8px;
+}
+
+body.search-collapsed #ob-warn:not([hidden]) {
+    display: block;
     margin: 0 8px 8px;
 }
 
@@ -574,9 +610,11 @@ body:not(.view-scheme) .scheme-panel,
 body.mode-timetable .scheme-panel,
 body.tab-more .scheme-panel { display: none; }
 
+/* Schemat zajmuje cały obszar pod zwiniętą kartą aż do zakładek, bez ramki,
+   nagłówka i mapy w tle; pigułka widoków (z-index: 1100) zostaje na wierzchu. */
 body.view-scheme:not(.mode-timetable):not(.tab-more) .scheme-panel:not([hidden]) {
     position: fixed;
-    top: calc(var(--panel-bottom, 60px) + 4px);
+    top: 0;
     left: 0;
     right: 0;
     bottom: var(--tabs-h);
@@ -585,27 +623,32 @@ body.view-scheme:not(.mode-timetable):not(.tab-more) .scheme-panel:not([hidden])
     max-width: none;
     display: flex;
     flex-direction: column;
-    padding: 10px 12px 12px;
-    border-radius: 18px 18px 0 0;
-    background: var(--surface);
-    box-shadow: var(--shadow);
+    padding: var(--panel-bottom, 60px) 0 0;
+    border-radius: 0;
+    background: var(--sheet);
+    box-shadow: none;
 }
 
-body.view-scheme #scheme-toggle { display: none; }
+body.view-scheme .scheme-head { display: none; }
 body.view-scheme .scheme-panel.collapsed .scheme-viewport { display: block; }
-body.view-scheme .scheme-panel.collapsed #scheme-fit { display: inline-flex; }
 body.view-scheme .scheme-panel.collapsed #scheme-moves:not([hidden]) { display: block; }
 
 body.view-scheme .scheme-viewport {
     flex: 1 1 auto;
     min-height: 0;
     height: auto;
+    margin-top: 0;
+    border-radius: 0;
+    background: var(--sheet);
 }
 
 body.view-scheme .scheme-moves {
+    margin: 0;
+    padding: 6px 96px 8px 12px;
     max-height: 28%;
     overflow-y: auto;
-    padding-right: 96px;
+    background: var(--surface);
+    border-top: 1px solid var(--line);
 }
 
 body:has(#flow-panel:not([hidden])) .scheme-tip:not([hidden]) { display: block; }
@@ -723,7 +766,8 @@ body.view-map:not(.search-collapsed) #map-dock { display: none; }
 
 .time-headline {
     position: static;
-    max-width: 100%;
+    margin-right: var(--pill-space, 0px);
+    max-width: calc(100% - var(--pill-space, 0px));
     gap: 6px;
     padding: 6px 10px;
     border-radius: var(--radius);

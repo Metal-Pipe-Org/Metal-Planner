@@ -42,6 +42,7 @@ const phoneLayout = (() => {
     const tabs = document.getElementById('view-tabs');
     const viewPill = document.getElementById('view-pill');
     const dock = document.getElementById('map-dock');
+    const flowPanel = document.getElementById('flow-panel');
     const card = document.querySelector('.search-card');
     const ttCard = document.getElementById('timetable-card');
     const layerBar = document.querySelector('.layer-bar');
@@ -65,27 +66,32 @@ const phoneLayout = (() => {
     query.addEventListener('change', placeLayerNotes);
 
     // Przycisk warstw i moje miejsca stoją tuż pod panelem, a pigułka widoków
-    // nad dokiem (#map-dock), żeby nie przykrywać tablicy odjazdów ani paska
-    // najszybszego czasu. Z układu (offset*), nie z getBoundingClientRect: iOS
-    // po otwarciu klawiatury przesuwa widok i rect liczy od przesuniętego
+    // w prawym dolnym rogu nad zakładkami (podnosi się tylko nad otwarte okienko
+    // tablicy #flow-panel; pasek najszybszej trasy #time-headline stoi obok niej,
+    // zostawiając na nią --pill-space). Z układu (offset*), nie z getBoundingClientRect:
+    // iOS po otwarciu klawiatury przesuwa widok i rect liczy od przesuniętego
     // brzegu, a po zamknięciu nikt już nie woła przeliczenia (#326).
     function placeLayers() {
         const panelBottom = sidebar.offsetTop + sidebar.offsetHeight;
         document.documentElement.style.setProperty('--panel-bottom', panelBottom + 'px');
 
-        const dockBox = dock ? dock.getBoundingClientRect() : null;
-        const dockOffset = dockBox && dockBox.height ? Math.ceil(dockBox.height) + 8 : 0;
+        const flowBox = flowPanel && !flowPanel.hidden ? flowPanel.getBoundingClientRect() : null;
+        const dockOffset = flowBox && flowBox.height ? Math.ceil(flowBox.height) + 8 : 0;
         document.documentElement.style.setProperty('--dock-offset', dockOffset + 'px');
 
         const pillHeight = viewPill && viewPill.offsetHeight ? viewPill.offsetHeight : 0;
         if (pillHeight) {
             document.documentElement.style.setProperty('--pill-h', pillHeight + 'px');
         }
+        const pillWidth = viewPill && viewPill.offsetWidth ? viewPill.offsetWidth : 0;
+        document.documentElement.style.setProperty('--pill-space', pillWidth ? (pillWidth + 12) + 'px' : '0px');
 
+        const dockBox = dock ? dock.getBoundingClientRect() : null;
         const pillTop = viewPill && viewPill.offsetHeight ? viewPill.offsetTop : Infinity;
+        const flowTop = flowBox && flowBox.height ? flowBox.top : Infinity;
         const dockTop = dockBox && dockBox.height ? dock.offsetTop : Infinity;
         const tabsTop = tabs && tabs.offsetHeight ? tabs.offsetTop : window.innerHeight;
-        const rightFloor = Math.min(pillTop, dockTop, tabsTop);
+        const rightFloor = Math.min(pillTop, flowTop, tabsTop);
         const leftFloor = Math.min(dockTop, tabsTop);
 
         document.body.classList.remove('layers-off', 'places-off');
@@ -103,6 +109,7 @@ const phoneLayout = (() => {
     const watch = new ResizeObserver(placeLayers);
     watch.observe(sidebar);
     if (dock) watch.observe(dock);
+    if (flowPanel) watch.observe(flowPanel);
     if (viewPill) watch.observe(viewPill);
     window.addEventListener('resize', placeLayers);
 

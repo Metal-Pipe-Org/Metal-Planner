@@ -580,7 +580,7 @@
         Rozkłady
     </button>
     <button class="tab" data-tab="more" aria-pressed="false">
-        <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+        <img class="tab-logo" src="{{ url_for('static', filename='icons/logo-64.png') }}" alt="" width="23" height="23" aria-hidden="true">
         Więcej
     </button>
 </nav>
@@ -588,8 +588,9 @@
 {#
   Pigułka widoków (telefon): pojawia się dopiero, gdy zakładka ma wynik, i stoi
   pionowo w prawym dolnym rogu, nad zakładkami. Napisy, nie ikony. Podróż:
-  Schemat · Mapa · Trasy, Rozkłady: Tekst · Mapa - który zestaw widać, mówi
-  klasa trybu na <body> (phone.css). Widok przełącza #view-tabs w app.js.
+  Schemat · Mapa · Trasy (zależnie od włączonych ustawień), Rozkłady: Rozkład ·
+  Mapa - który zestaw widać, mówi klasa trybu na <body> (phone.css). Widok
+  przełącza #view-tabs w app.js.
 #}
 <nav id="view-pill" class="view-pill" aria-label="Widok">
     <button type="button" class="trip-only" data-view="scheme" aria-pressed="false">Schemat</button>
@@ -824,8 +825,8 @@
     <label class="dev-check{{ dev('time-show-headline') }} set-row" {{ attrs('time-show-headline') }}>
             <input type="checkbox" id="time-show-headline" checked> {{ name('time-show-headline') }} {{ info('time-show-headline') }}
         </label>
-    {# Na szerokim ekranie: przełącznik panelu obok mapy (na telefonie schemat
-       jest stałym widokiem w pigułce #view-pill). #}
+    {# Włącznik schematu blokowego: na komputerze obok mapy, na telefonie
+       w pigułce widoków #view-pill. #}
     <label class="dev-check{{ dev('scheme-on') }} set-row" {{ attrs('scheme-on') }}>
             <input type="checkbox" id="scheme-on"> {{ name('scheme-on') }} {{ info('scheme-on') }}
         </label>
@@ -1204,8 +1205,8 @@
 <div id="map-dock">
 
     {#
-      Schemat blokowy znalezionych tras obok mapy - ustawienie „Schemat obok
-      mapy” (patrz renderScheme w app.js). Bez niego zostaje schowany i pusty.
+      Schemat blokowy znalezionych tras - ustawienie „Schemat" (patrz
+      renderScheme w app.js). Bez niego zostaje schowany i pusty.
     #}
     <div id="scheme-panel" class="scheme-panel" hidden>
         <div class="scheme-head">

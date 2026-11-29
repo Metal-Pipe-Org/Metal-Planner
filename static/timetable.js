@@ -290,7 +290,7 @@ window.timetableMode = {
     /** Wejście i wyjście dla paska zakładek (#view-tabs w app.js). */
     setMode,
 
-    /** Czy w rozkładzie coś wybrano - od tego zależy pigułka Tekst · Mapa. */
+    /** Czy w rozkładzie coś wybrano - od tego zależy pigułka Rozkład · Mapa. */
     hasContent() {
         return data !== null;
     },

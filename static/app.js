@@ -233,7 +233,7 @@ timeInput.addEventListener('blur', () => {
 
 // Na telefonie na dole stoją trzy zakładki (Podróż · Rozkłady · Więcej),
 // a nad nimi, po wyszukaniu, pionowa pigułka widoków (Schemat · Mapa · Trasy
-// w Podróży, Tekst · Mapa w Rozkładach). Na szerokim ekranie klasy widoku
+// w Podróży, Rozkład · Mapa w Rozkładach). Na szerokim ekranie klasy widoku
 // nic nie robią - tam widać mapę i panel naraz.
 const viewTabs = $('view-tabs');
 const viewPill = $('view-pill');
@@ -263,12 +263,15 @@ function syncTabs() {
     if (view === 'list' && mode === 'trip' && document.body.classList.contains('routes-off')) {
         view = 'map';
     }
+    if (view === 'scheme' && mode === 'trip' && document.body.classList.contains('scheme-off')) {
+        view = 'map';
+    }
     document.body.classList.toggle('view-list', view === 'list');
     document.body.classList.toggle('view-scheme', view === 'scheme');
     document.body.classList.toggle('view-map', view === 'map');
     if (viewPill) {
         const listBtn = viewPill.querySelector('[data-view="list"]');
-        if (listBtn) listBtn.textContent = mode === 'tt' ? 'Tekst' : 'Trasy';
+        if (listBtn) listBtn.textContent = mode === 'tt' ? 'Rozkład' : 'Trasy';
         for (const button of viewPill.querySelectorAll('button')) {
             const on = button.dataset.view === view;
             button.classList.toggle('active', on);
@@ -5718,7 +5721,7 @@ function renderPlan(data, refit) {
 
 // ------------------------------------------- schemat obok mapy (#367) --
 //
-// Ta sama mapa zdjęta z geografii (za ustawieniem „Schemat obok mapy”) - te
+// Ta sama mapa zdjęta z geografii (za ustawieniem „Schemat”) - te
 // same kropki przesiadek, start na górze, cel na dole, jedna linia to jedna
 // jazda od wsiadania do wysiadania. Graf składa serwer (pole `scheme`, patrz
 // planner._scheme), bo tylko on wie, gdzie podróże z mapy wysiadają i dokąd
@@ -6744,13 +6747,13 @@ function clearSchemeHighlight() {
     for (const element of canvas.querySelectorAll('g.scheme-pick')) element.classList.remove('scheme-pick');
 }
 
-/** Schemat do panelu obok mapy (szeroki ekran, gdy włączone ustawienie) albo
-    do widoku „Schemat" w pigułce telefonu - inaczej panel schowany. */
+/** Schemat do panelu obok mapy (szeroki ekran) albo do widoku „Schemat"
+    w pigułce telefonu, gdy włączone ustawienie „Schemat" - inaczej schowany. */
 function renderScheme(data) {
     lastSchemeData = data;
     const panel = $('scheme-panel');
     hideSchemeTip();
-    if (!data || !data.scheme || (!setting('scheme-on') && !phoneLayout.active())) {
+    if (!data || !data.scheme || !setting('scheme-on')) {
         panel.hidden = true;
         $('scheme-canvas').innerHTML = '';
         $('scheme-moves').innerHTML = '';
@@ -8309,9 +8312,20 @@ function showRoutes(on) {
     $('via-open').closest('.set-row').hidden = !on;
     syncTabs();
 }
+// Schemat da się wyłączyć w całości (ustawienie „Schemat"): na komputerze
+// znika panel obok mapy, na telefonie przycisk „Schemat" w pigułce (a gdy
+// wyłączone są też propozycje tras, znika cała pigułka). Działa od razu.
+function showScheme(on) {
+    document.body.classList.toggle('scheme-off', !on);
+    if (lastSchemeData) renderScheme(lastSchemeData);
+    syncTabs();
+}
 // Widok telefonu wraca na ostatnią zakładkę dopiero pod koniec wczytywania -
-// wtedy okazuje się, czy nie stoi się na schowanej „Trasy".
-document.addEventListener('DOMContentLoaded', () => showRoutes(setting('routes-on')));
+// wtedy okazuje się, czy nie stoi się na schowanej „Trasy" albo „Schemat".
+document.addEventListener('DOMContentLoaded', () => {
+    showRoutes(setting('routes-on'));
+    showScheme(setting('scheme-on'));
+});
 
 // W pamięci leży GOTOWY html tablicy, przycięty do starej liczby wierszy i
 // starych szarych godzin - bez czyszczenia ustawienie działałoby dopiero na
@@ -8361,9 +8375,9 @@ const SETTING_EFFECTS = {
         if (!startInput.value || !endInput.value) return;
         loadPlan('quiet').catch(() => showError('Nie udało się połączyć z serwerem.'));
     }},
-    // Schemat przychodzi zawsze z mapą, więc włączenie tylko go rysuje (i mapa
-    // kadruje się obok niego przy następnym wyszukaniu).
-    'scheme-on': {react: () => { if (lastSchemeData) renderScheme(lastSchemeData); }},
+    // Schemat przychodzi zawsze z mapą, więc włączenie od razu go rysuje
+    // (i pokazuje w pigułce na telefonie), a wyłączenie chowa.
+    'scheme-on': {paint: showScheme, react: showScheme},
     // Chodzenie pieszo zmienia odpowiedź serwera, jak dostawczaki.
     'walking': {react: () => {
         if (!startInput.value || !endInput.value) return;

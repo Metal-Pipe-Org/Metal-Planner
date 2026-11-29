@@ -209,7 +209,7 @@ def przebieg(request, adres, przegladarka):
             and page.is_visible("#search"):
         page.click("#search")
     page.wait_for_selector("#time-headline:not([hidden])", timeout=20000)
-    page.wait_for_timeout(1500)       # tablica przystanku startowego dochodzi osobno
+    page.wait_for_function("!document.body.classList.contains('searching')", timeout=20000)
     zmierz("po wyszukaniu", True)
     zwiniety = {
         "linijka": page.is_visible(".search-summary"),
@@ -219,6 +219,11 @@ def przebieg(request, adres, przegladarka):
         "wysokosc": page.evaluate("document.querySelector('.search-card').getBoundingClientRect().height"),
     }
 
+    page.evaluate("""() => {
+        const cb = document.getElementById('scheme-on');
+        cb.checked = true;
+        cb.dispatchEvent(new Event('change', {bubbles: true}));
+    }""")
     page.click('#view-pill [data-view="scheme"]')
     zmierz("widok Schemat", False)
     schemat_widoczny = page.is_visible("#scheme-canvas svg")
@@ -570,3 +575,372 @@ def test_panel_ustawien_na_telefonie_bez_zmian(adres, przegladarka):
     box = _panel_ustawien(przegladarka, adres, {"width": 390, "height": 844},
                           device_scale_factor=2, is_mobile=True, has_touch=True)
     assert box["left"] == 8 and box["right"] == box["W"] - 8, box
+
+
+# ---------------------------------------------------------------------------
+# Testy zachowania dla drugiej wersji układu telefonu (punkty 1–8) — na
+# własnym syntetycznym rozkładzie (make_day), bez data/gtfs.sqlite.
+# ---------------------------------------------------------------------------
+
+def _syntetyczny_dzien():
+    """Prosty rozkład z przesiadką i opóźnionym kursem do trybu „w pojeździe":
+      - 149: Start -> Przesiadka -> Cel (jedyny kurs o 11:50 — o 12:00 daje żółte ostrzeżenie o opóźnieniu),
+      - 146: Start -> Przesiadka -> Cel (o 12:02 -> 12:06 -> 12:20),
+      - 3:   Przesiadka -> Cel (o 12:08 -> 12:12, szybsza przesiadka),
+      - 810: Start -> Cel (o 12:05 -> 12:16, bez przesiadki).
+    """
+    from tests.gtfs_builder import make_day
+    return make_day([
+        {"trip_id": "149-late", "label": "Autobus 149", "headsign": "CEL",
+         "stops": [("Start", 11 * 3600 + 50 * 60, 11 * 3600 + 50 * 60),
+                   ("Przesiadka", 11 * 3600 + 55 * 60, 11 * 3600 + 55 * 60),
+                   ("Cel", 12 * 3600 + 5 * 60, 12 * 3600 + 5 * 60)]},
+        {"trip_id": "146-now", "label": "Autobus 146", "headsign": "CEL",
+         "stops": [("Start", 12 * 3600 + 2 * 60, 12 * 3600 + 2 * 60),
+                   ("Przesiadka", 12 * 3600 + 6 * 60, 12 * 3600 + 6 * 60),
+                   ("Cel", 12 * 3600 + 20 * 60, 12 * 3600 + 20 * 60)]},
+        {"trip_id": "3-now", "label": "Tramwaj 3", "headsign": "CEL",
+         "stops": [("Przesiadka", 12 * 3600 + 8 * 60, 12 * 3600 + 8 * 60),
+                   ("Cel", 12 * 3600 + 12 * 60, 12 * 3600 + 12 * 60)]},
+        {"trip_id": "810-now", "label": "Autobus 810", "headsign": "CEL",
+         "stops": [("Start", 12 * 3600 + 5 * 60, 12 * 3600 + 5 * 60),
+                   ("Cel", 12 * 3600 + 16 * 60, 12 * 3600 + 16 * 60)]},
+    ])
+
+
+@pytest.fixture
+def adres_syntetyczny(monkeypatch):
+    """Serwer na syntetycznym rozkładzie make_day — niezależny od data/gtfs.sqlite."""
+    import onboard
+    import timetables
+    day = _syntetyczny_dzien()
+    nazwy = sorted(set(day.stop_names.values()) | {f"Cel {i}" for i in range(1, 6)})
+    geo = [
+        {"id": sid, "name": day.stop_names[sid],
+         "lat": day.stop_coords[sid][0], "lon": day.stop_coords[sid][1]}
+        for sid in day.stop_names
+    ]
+    linie = [
+        {"num": "149", "mode": "bus"},
+        {"num": "146", "mode": "bus"},
+        {"num": "3", "mode": "tram"},
+        {"num": "810", "mode": "bus"},
+    ]
+
+    def _kierunki(num, d, mode=None):
+        return {
+            "num": num, "mode": mode or "bus", "label": f"Autobus {num}",
+            "date": str(d),
+            "directions": [{
+                "headsign": "CEL", "from": "Start", "to": "Cel", "trips": 1,
+                "stops": [{"id": s, "name": s} for s in ("Start", "Przesiadka", "Cel")],
+            }],
+        }
+
+    monkeypatch.setattr(gtfs, "load_day", lambda d, trains=True: day)
+    monkeypatch.setattr(gtfs, "all_stop_names", lambda extra=(): nazwy)
+    monkeypatch.setattr(gtfs, "all_stops_geo", lambda: geo)
+    monkeypatch.setattr(timetables, "all_lines", lambda: linie)
+    monkeypatch.setattr(onboard, "directions", _kierunki)
+    from werkzeug.serving import make_server
+    import app as aplikacja
+    serwer = make_server("127.0.0.1", 0, aplikacja.app, threaded=True)
+    threading.Thread(target=serwer.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{serwer.server_port}/"
+    serwer.shutdown()
+
+
+def _otworz_telefon(przegladarka, url, width=390, height=844, init_js=None):
+    context = przegladarka.new_context(
+        viewport={"width": width, "height": height}, device_scale_factor=2,
+        is_mobile=True, has_touch=True, locale="pl-PL", service_workers="block")
+    if init_js:
+        context.add_init_script(init_js)
+    page = context.new_page()
+    for wzor, odpowiedz in PUSTE_ZRODLA.items():
+        page.route(wzor, _odpowiedz(odpowiedz))
+    page.route("**/tile.openstreetmap.org/**", lambda route: route.abort())
+    page.goto(url)
+    page.wait_for_selector("#start")
+    return context, page
+
+
+def _otworz_komputer(przegladarka, url, init_js=None):
+    context = przegladarka.new_context(
+        viewport={"width": 1280, "height": 800},
+        locale="pl-PL", service_workers="block")
+    if init_js:
+        context.add_init_script(init_js)
+    page = context.new_page()
+    for wzor, odpowiedz in PUSTE_ZRODLA.items():
+        page.route(wzor, _odpowiedz(odpowiedz))
+    page.route("**/tile.openstreetmap.org/**", lambda route: route.abort())
+    page.goto(url)
+    page.wait_for_selector("#start")
+    return context, page
+
+
+def _szukaj_syntetycznie(page, godzina="12:00"):
+    page.fill("#time", godzina)
+    _wybierz(page, "#start", "Start")
+    _wybierz(page, "#end", "Cel")
+    if not page.evaluate("document.body.classList.contains('searching')") \
+            and page.is_visible("#search"):
+        page.click("#search")
+    page.wait_for_selector("#time-headline:not([hidden])", timeout=15000)
+    page.wait_for_function("!document.body.classList.contains('searching')", timeout=15000)
+
+
+def test_w_pojezdzie_ulubione_nie_zaslaniaja_podpowiedzi_celu(adres_syntetyczny, przegladarka):
+    """Pkt 1: w trybie „w pojeździe" rząd ulubionych nie przykrywa listy podpowiedzi „Dokąd jadę"."""
+    context, page = _otworz_telefon(przegladarka, adres_syntetyczny)
+    page.click("#vehicle-toggle")
+    page.fill("#end", "Cel")
+    page.wait_for_selector("#end-list:not([hidden]) .ac-item")
+    wynik = page.evaluate("""() => {
+        const list = document.getElementById('end-list');
+        const places = document.querySelector('.places-bar').getBoundingClientRect();
+        const lb = list.getBoundingClientRect();
+        const nachodzi_obszar = lb.bottom > places.top && lb.top < places.bottom
+                                && lb.right > places.left && lb.left < places.right;
+        const items = [...list.querySelectorAll('.ac-item')];
+        const pozycje = items.map(item => {
+            const r = item.getBoundingClientRect();
+            const hits = [r.left + 12, (r.left + r.right) / 2, r.right - 12].map(x => {
+                const el = document.elementFromPoint(x, (r.top + r.bottom) / 2);
+                return !!(el && list.contains(el));
+            });
+            return {text: item.textContent.trim(), ok: hits.every(Boolean)};
+        });
+        return {nachodzi_obszar, pozycje};
+    }""")
+    context.close()
+    assert wynik["nachodzi_obszar"], wynik
+    assert wynik["pozycje"] and all(w["ok"] for w in wynik["pozycje"]), wynik
+
+
+def test_zolte_ostrzezenie_widoczne_po_zwinieciu_karty(adres_syntetyczny, przegladarka):
+    """Pkt 2: żółte ostrzeżenie w trybie „w pojeździe" zostaje widoczne pod zwiniętą linijką i zamyka się ×."""
+    context, page = _otworz_telefon(przegladarka, adres_syntetyczny)
+    page.click("#vehicle-toggle")
+    page.fill("#time", "12:00")
+    page.fill("#ob-line", "149")
+    page.wait_for_selector("#ob-line-list:not([hidden])")
+    page.keyboard.press("Enter")
+    _wybierz(page, "#end", "Cel")
+    page.wait_for_function("document.getElementById('ob-stop').options.length > 1")
+    page.select_option("#ob-stop", value="Start")
+    page.wait_for_selector("#time-headline:not([hidden])", timeout=15000)
+    page.wait_for_function("document.body.classList.contains('search-collapsed')")
+    page.wait_for_selector("#ob-warn:not([hidden])", timeout=10000)
+    widac = page.evaluate("""() => {
+        const sum = document.querySelector('.search-summary').getBoundingClientRect();
+        const warn = document.getElementById('ob-warn').getBoundingClientRect();
+        const close = document.getElementById('ob-warn-close').getBoundingClientRect();
+        return {
+            linijka: sum.height > 0,
+            ostrzezenie: warn.height > 0 && warn.top >= sum.bottom - 1,
+            przycisk_x: close.width > 0 && close.height > 0,
+            tresc: document.getElementById('ob-warn-text').textContent.includes('149'),
+            pola_schowane: !document.getElementById('ob-line').getClientRects().length,
+        };
+    }""")
+    page.click("#ob-warn-close")
+    po_zamknieciu = page.is_visible("#ob-warn")
+    context.close()
+    assert all(widac.values()), widac
+    assert not po_zamknieciu
+
+
+def test_pasek_najszybszej_trasy_nie_spycha_pigulki_w_gore(adres_syntetyczny, przegladarka):
+    """Pkt 3: pasek najszybszej trasy stoi obok pigułki widoków na dole ekranu i nie spycha jej w górę."""
+    context, page = _otworz_telefon(przegladarka, adres_syntetyczny)
+    _szukaj_syntetycznie(page)
+    # Zamknij automatyczną tablicę przystanku startowego (#flow-panel), żeby na dole został sam pasek.
+    if page.is_visible("#flow-panel-close"):
+        page.click("#flow-panel-close")
+    page.wait_for_timeout(300)   # transition: bottom 0.2s
+    pomiar = page.evaluate("""async () => {
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const pill = document.getElementById('view-pill').getBoundingClientRect();
+        const tabs = document.getElementById('view-tabs').getBoundingClientRect();
+        const head = document.getElementById('time-headline').getBoundingClientRect();
+        return {
+            odstep_od_zakladek: Math.round(tabs.top - pill.bottom),
+            bez_nachodzenia: head.right <= pill.left + 0.5,
+            obok_siebie: head.bottom > pill.top && head.top < tabs.top,
+            pill: {l: pill.left, r: pill.right, t: pill.top, b: pill.bottom},
+            head: {l: head.left, r: head.right, t: head.top, b: head.bottom},
+        };
+    }""")
+    context.close()
+    assert 8 <= pomiar["odstep_od_zakladek"] <= 16, pomiar
+    assert pomiar["bez_nachodzenia"] and pomiar["obok_siebie"], pomiar
+
+
+def test_naglowek_propozycji_bez_zwijania_na_telefonie_ale_z_zwijaniem_na_komputerze(
+    adres_syntetyczny, przegladarka
+):
+    """Pkt 4: na telefonie nagłówek „Propozycje tras" nie ma przycisku zwijania; na komputerze zwijanie zostaje."""
+    # Telefon
+    ctx_t, page_t = _otworz_telefon(przegladarka, adres_syntetyczny)
+    _szukaj_syntetycznie(page_t)
+    page_t.click('#view-pill [data-view="list"]')
+    page_t.wait_for_selector(".results-head")
+    tel_przycisk = page_t.is_visible("#results-toggle")
+    ctx_t.close()
+    assert not tel_przycisk
+
+    # Komputer
+    ctx_k, page_k = _otworz_komputer(przegladarka, adres_syntetyczny)
+    _szukaj_syntetycznie(page_k)
+    page_k.wait_for_selector("#results-toggle")
+    komp_przycisk = page_k.is_visible("#results-toggle")
+    page_k.click("#results-toggle")
+    zwiniete = not page_k.is_visible(".results-body")
+    page_k.click("#results-toggle")
+    rozwiniete = page_k.is_visible(".results-body")
+    ctx_k.close()
+    assert komp_przycisk and zwiniete and rozwiniete
+
+
+def test_rozklady_pigulka_ma_napis_rozklad_i_mapa(adres_syntetyczny, przegladarka):
+    """Pkt 5: w Rozkładach pigułka widoków ma napisy „Rozkład" i „Mapa"."""
+    context, page = _otworz_telefon(przegladarka, adres_syntetyczny)
+    page.click('#view-tabs [data-tab="tt"]')
+    _wybierz(page, "#tt-query", "Start")
+    page.wait_for_selector("#tt-results .tt-rows, #tt-results .card", timeout=15000)
+    napisy = page.evaluate("""() => [...document.querySelectorAll('#view-pill button')]
+        .filter(b => b.getClientRects().length)
+        .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+        .map(b => b.textContent.trim())""")
+    context.close()
+    assert napisy == ["Rozkład", "Mapa"], napisy
+
+
+def test_zakladka_wiecej_ma_logo_aplikacji(adres_syntetyczny, przegladarka):
+    """Pkt 6: zakładka „Więcej" na dolnym pasku ma logo aplikacji zamiast trzech kropek."""
+    context, page = _otworz_telefon(przegladarka, adres_syntetyczny)
+    ikona = page.evaluate("""() => {
+        const tab = document.querySelector('#view-tabs [data-tab="more"]');
+        const img = tab.querySelector('img');
+        return {
+            ma_svg: !!tab.querySelector('svg'),
+            src: img ? img.getAttribute('src') : null,
+            zaladowane: img ? img.complete && img.naturalWidth > 0 : false,
+        };
+    }""")
+    context.close()
+    assert not ikona["ma_svg"] and "logo-64.png" in (ikona["src"] or "") and ikona["zaladowane"], ikona
+
+
+def test_ustawienie_schemat_wlacza_i_wylacza_od_razu_na_telefonie_i_komputerze(
+    adres_syntetyczny, przegladarka
+):
+    """Pkt 7: ustawienie „Schemat" działa od razu na telefonie i komputerze,
+    chowa całą pigułkę gdy obie opcje są wyłączone i przenosi zapisany wybór."""
+    # Telefon: domyślnie wyłączone, zmiana bez przeładowania, brak pigułki przy obu wyłączonych
+    ctx_t, page_t = _otworz_telefon(przegladarka, adres_syntetyczny)
+    _szukaj_syntetycznie(page_t)
+    nazwa_ustawienia = page_t.evaluate(
+        "document.querySelector('[data-setting=\"scheme-on\"]').textContent.trim()")
+    domyslnie_w_pigulce = page_t.is_visible('#view-pill [data-view="scheme"]')
+    # Włącz „Schemat" bez przeładowania
+    page_t.evaluate("""() => {
+        const cb = document.getElementById('scheme-on');
+        cb.checked = true;
+        cb.dispatchEvent(new Event('change', {bubbles: true}));
+    }""")
+    po_wlaczeniu = page_t.is_visible('#view-pill [data-view="scheme"]')
+    page_t.click('#view-pill [data-view="scheme"]')
+    widac_svg = page_t.is_visible("#scheme-canvas svg")
+    # Wyłącz „Schemat" — od razu wraca do Mapy i znika z pigułki
+    page_t.evaluate("""() => {
+        const cb = document.getElementById('scheme-on');
+        cb.checked = false;
+        cb.dispatchEvent(new Event('change', {bubbles: true}));
+    }""")
+    po_wylaczeniu = page_t.is_visible('#view-pill [data-view="scheme"]')
+    wrocilo_na_mape = page_t.evaluate("document.body.classList.contains('view-map')")
+    # Wyłącz też propozycje tras -> pigułka znika w całości
+    page_t.evaluate("""() => {
+        const cb = document.getElementById('routes-on');
+        cb.checked = false;
+        showRoutes(false);
+    }""")
+    pigulka_przy_obu_off = page_t.is_visible("#view-pill")
+    ctx_t.close()
+    assert nazwa_ustawienia == "Schemat", nazwa_ustawienia
+    assert not domyslnie_w_pigulce and po_wlaczeniu and widac_svg
+    assert not po_wylaczeniu and wrocilo_na_mape
+    assert not pigulka_przy_obu_off
+
+    # Zapisany wcześniej wybór w metal-planner:settings przechodzi bez utraty
+    ctx_s, page_s = _otworz_telefon(
+        przegladarka, adres_syntetyczny,
+        init_js="localStorage.setItem('metal-planner:settings', JSON.stringify({'scheme-on': true}));")
+    _szukaj_syntetycznie(page_s)
+    zapisany_dziala = page_s.is_visible('#view-pill [data-view="scheme"]')
+    ctx_s.close()
+    assert zapisany_dziala
+
+    # Komputer: domyślnie wyłączone, zmiana bez przeładowania od razu pokazuje/chowa panel
+    ctx_k, page_k = _otworz_komputer(przegladarka, adres_syntetyczny)
+    _szukaj_syntetycznie(page_k)
+    komp_domyslnie = page_k.is_visible("#scheme-panel")
+    page_k.evaluate("""() => {
+        const cb = document.getElementById('scheme-on');
+        cb.checked = true;
+        cb.dispatchEvent(new Event('change', {bubbles: true}));
+    }""")
+    komp_wlaczone = page_k.is_visible("#scheme-panel svg")
+    page_k.evaluate("""() => {
+        const cb = document.getElementById('scheme-on');
+        cb.checked = false;
+        cb.dispatchEvent(new Event('change', {bubbles: true}));
+    }""")
+    komp_wylaczone = page_k.is_visible("#scheme-panel")
+    ctx_k.close()
+    assert not komp_domyslnie and komp_wlaczone and not komp_wylaczone
+
+
+def test_schemat_na_telefonie_pelny_obszar_bez_naglowka_i_mapy_w_tle(adres_syntetyczny, przegladarka):
+    """Pkt 8: schemat na telefonie zajmuje cały obszar między zwiniętą kartą a zakładkami,
+    bez ramki, nagłówka i mapy w tle, a pigułka widoków zostaje na wierzchu."""
+    context, page = _otworz_telefon(
+        przegladarka, adres_syntetyczny,
+        init_js="localStorage.setItem('metal-planner:settings', JSON.stringify({'scheme-on': true}));")
+    _szukaj_syntetycznie(page)
+    page.click('#view-pill [data-view="scheme"]')
+    page.wait_for_selector("#scheme-canvas svg")
+    pomiar = page.evaluate("""async () => {
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const panel = document.getElementById('scheme-panel');
+        const vp = document.getElementById('scheme-viewport');
+        const head = panel.querySelector('.scheme-head');
+        const pill = document.getElementById('view-pill');
+        const tabs = document.getElementById('view-tabs').getBoundingClientRect();
+        const pb = panel.getBoundingClientRect();
+        const vb = vp.getBoundingClientRect();
+        const cs = getComputedStyle(panel);
+        const pillBox = pill.getBoundingClientRect();
+        const underCorner = document.elementFromPoint(4, 4);
+        const underMid = document.elementFromPoint(innerWidth / 2, (vb.top + vb.bottom) / 2);
+        const onPill = document.elementFromPoint(
+            (pillBox.left + pillBox.right) / 2, (pillBox.top + pillBox.bottom) / 2);
+        return {
+            pelna_szerokosc: pb.left === 0 && Math.abs(pb.right - innerWidth) < 1,
+            do_zakladek: pb.top === 0 && Math.abs(pb.bottom - tabs.top) < 1,
+            bez_ramki: cs.borderRadius === '0px' && cs.boxShadow === 'none',
+            bez_naglowka: getComputedStyle(head).display === 'none',
+            bez_mapy_w_tle: !!(underCorner && panel.contains(underCorner))
+                            && !!(underMid && panel.contains(underMid)),
+            pigulka_na_wierzchu: !!(onPill && pill.contains(onPill)),
+        };
+    }""")
+    page.click('#view-pill [data-view="map"]')
+    wrocil_na_mape = page.evaluate("document.body.classList.contains('view-map')")
+    context.close()
+    assert all(pomiar.values()), pomiar
+    assert wrocil_na_mape
+
