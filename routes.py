@@ -14,6 +14,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 import bikes
 import config
 import devcode
+import feedback
 import gtfs
 import naming
 import onboard
@@ -338,7 +339,9 @@ def init_routes(app):
         strzałkę (heading), cel (to), następny przystanek (next) i dalszą trasę
         kursu (rest). Kierunek bierze się z kursu dopasowanego po kluczu albo
         z ruchu pojazdu; ruch przeczący rozkładowi kasuje całe dopasowanie.
-        Front zawęża pojazdy do linii narysowanych na mapie.
+        Każdy pojazd niesie też, od ilu sekund kanał podaje go w tym samym
+        miejscu (still_sec), i czy to już nieaktualna pozycja w trasie (stale) -
+        taki nie ma strzałki. Front zawęża pojazdy do linii narysowanych na mapie.
         """
         try:
             found = vehicles.get_vehicles()
@@ -459,7 +462,8 @@ def init_routes(app):
 
         `from_sec` to godzina na osi doby rozkładowej (patrz gtfs.load_day):
         front podaje ją wprost z etapu trasy, żeby przesiadka po północy
-        pytała o właściwą dobę.
+        pytała o właściwą dobę. Dobę wskazuje `date` z formularza razem
+        z `day_offset` z odpowiedzi mapy - tak samo jak mapa ją wyznaczyła.
         """
         # `limit` z zapytania: mapa przepływów odsiewa potem linie, których
         # z tego miejsca i tak nie proponuje, więc musi dostać z zapasem.
@@ -472,6 +476,7 @@ def init_routes(app):
             point=_latlon_arg(),
             until_sec=_float_arg("until_sec"),
             trains=request.args.get("trains", "1") == "1",
+            day_offset=_int_arg("day_offset") or 0,
         ))
 
     @app.route("/api/flow")
@@ -566,7 +571,49 @@ def init_routes(app):
             # Filtr 🚆 w pasku warstw: zgaszony wysyła "0" i serwer liczy dzień
             # bez kolei. Brak parametru znaczy, że pociągi są, jak dotąd.
             trains=request.args.get("trains", "1") == "1",
+            # Przełącznik przy godzinie: „1" to „być na" - godzina jest
+            # przyjazdem do celu (zgłoszenie #265). Brak to wyjście o godzinie.
+            arrive_by=request.args.get("arrive") == "1",
         )
+
+    @app.route("/api/feedback", methods=["POST"])
+    def api_feedback():
+        """Zgłoszenie uwag z formularza w „O aplikacji” (patrz feedback.py).
+
+        Zakłada issue na GitHubie przez API. Adres IP służy wyłącznie do limitu
+        zgłoszeń w pamięci procesu i nie trafia do zgłoszenia.
+        """
+        if not feedback.available():
+            return jsonify({"error": "Zgłaszanie uwag jest chwilowo niedostępne (brak konfiguracji na serwerze)."}), 503
+
+        request.max_content_length = feedback.MAX_REQUEST_BYTES
+        try:
+            data = request.get_json(silent=True)
+        except RequestEntityTooLarge:
+            return jsonify({"error": "Zgłoszenie jest za duże."}), 413
+        if not isinstance(data, dict):
+            return jsonify({"error": "Nieprawidłowe dane zgłoszenia."}), 400
+
+        try:
+            created = feedback.submit(
+                data.get("text"),
+                {
+                    "version": data.get("version"),
+                    "device": data.get("device"),
+                    "user_agent": data.get("user_agent"),
+                    "screen": data.get("screen"),
+                    "url": data.get("url"),
+                    "changed_settings": data.get("changed_settings"),
+                },
+                request.remote_addr,
+            )
+        except feedback.InvalidFeedback as e:
+            return jsonify({"error": str(e)}), 400
+        except feedback.RateLimitExceeded:
+            return jsonify({"error": "Wysłano zbyt wiele zgłoszeń. Spróbuj ponownie za godzinę."}), 429
+        except OSError:
+            return jsonify({"error": "Nie udało się zapisać zgłoszenia na GitHubie. Spróbuj ponownie za chwilę."}), 502
+        return jsonify(created), 201
 
     @app.route("/api/dev/kod", methods=["GET", "POST"])
     def api_dev_kod():
