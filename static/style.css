@@ -2432,7 +2432,7 @@ body.pushward-on .tt-times [data-dep-sec] { cursor: pointer; text-decoration: un
 
 #flow-panel[hidden] { display: none; }
 
-/* Schemat obok mapy (#367) - prawa część ekranu,
+/* Schemat (#367) - prawa część ekranu,
    pod okienkiem z rozkładem: mapa i schemat mają być widoczne naraz. Rysunek
    przybliża się i przesuwa w oknie panelu, a cały panel zwija się do
    nagłówka - tak jak lista propozycji. */

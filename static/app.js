@@ -5809,7 +5809,7 @@ function renderPlan(data, refit) {
 
 // ------------------------------------------- schemat obok mapy (#367) --
 //
-// Ta sama mapa zdjęta z geografii (za ustawieniem „Schemat obok mapy”) - te
+// Ta sama mapa zdjęta z geografii (za ustawieniem „Schemat”) - te
 // same kropki przesiadek, start na górze, cel na dole, jedna linia to jedna
 // jazda od wsiadania do wysiadania. Graf składa serwer (pole `scheme`, patrz
 // planner._scheme), bo tylko on wie, gdzie podróże z mapy wysiadają i dokąd
