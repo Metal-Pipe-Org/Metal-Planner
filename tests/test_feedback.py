@@ -163,6 +163,33 @@ def test_limit_zgloszen_z_jednego_ip(klient, github, monkeypatch):
     assert po_godzinie.status_code == 201
 
 
+def test_nieudane_wyslanie_nie_zuzywa_limitu(klient, github, monkeypatch):
+    udane = feedback._post_issue
+
+    def pada(title, body):
+        raise OSError("GitHub nie odpowiada")
+
+    monkeypatch.setattr(feedback, "_post_issue", pada)
+    for _ in range(feedback.RATE_LIMIT_MAX):
+        odp = klient.post("/api/feedback", json={"text": "Uwaga"})
+        assert odp.status_code == 502
+
+    monkeypatch.setattr(feedback, "_post_issue", udane)
+    odp = klient.post("/api/feedback", json={"text": "Uwaga"})
+    assert odp.status_code == 201
+
+
+def test_za_duze_zadanie_odrzucone(klient, github):
+    odp = klient.post(
+        "/api/feedback",
+        json={"text": "Uwaga", "user_agent": "x" * feedback.MAX_REQUEST_BYTES},
+    )
+
+    assert odp.status_code == 413
+    assert "error" in odp.get_json()
+    assert github == []
+
+
 def test_podrobiony_x_forwarded_for_nie_obchodzi_limitu(klient, github):
     # Produkcja stoi za jednym nginxem (ProxyFix x_for=1), więc prawdziwy adres
     # klienta to ostatni wpis X-Forwarded-For, a podrobione wpisy z przodu są ignorowane.

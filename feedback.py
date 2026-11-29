@@ -24,12 +24,18 @@ MAX_TEXT_LEN = 5000
 TITLE_TEXT_MAX = 60
 MAX_META_VALUE_LEN = 500
 MAX_SETTINGS_ITEMS = 50
+# Treść do 5000 znaków (w UTF-8 do 4 bajtów na znak) plus dane techniczne.
+MAX_REQUEST_BYTES = 64 * 1024
 
 RATE_LIMIT_MAX = 5
 RATE_LIMIT_WINDOW_SEC = 60 * 60
 
 _lock = threading.Lock()
 _hits = {}  # ip -> [monotonic timestamps]
+
+
+class InvalidFeedback(Exception):
+    """Treść zgłoszenia odrzucona; komunikat jest dla pasażera."""
 
 
 class RateLimitExceeded(Exception):
@@ -103,17 +109,18 @@ def build_body(text, meta):
     )
 
 
-def _record_hit(client_ip):
-    """Sprawdza i zapisuje wywołanie w oknie czasowym dla danego IP."""
-    now = time.monotonic()
-    cutoff = now - RATE_LIMIT_WINDOW_SEC
+def _check_limit(client_ip):
+    cutoff = time.monotonic() - RATE_LIMIT_WINDOW_SEC
     with _lock:
         recent = [t for t in _hits.get(client_ip, ()) if t > cutoff]
-        if len(recent) >= RATE_LIMIT_MAX:
-            _hits[client_ip] = recent
-            raise RateLimitExceeded()
-        recent.append(now)
         _hits[client_ip] = recent
+        if len(recent) >= RATE_LIMIT_MAX:
+            raise RateLimitExceeded()
+
+
+def _record_hit(client_ip):
+    with _lock:
+        _hits.setdefault(client_ip, []).append(time.monotonic())
 
 
 def _post_issue(title, body):
@@ -142,16 +149,18 @@ def _post_issue(title, body):
 def submit(text, meta, client_ip):
     """Waliduje treść, pilnuje limitu z IP i zakłada zgłoszenie na GitHubie.
 
-    ValueError przy pustej albo za długiej treści; RateLimitExceeded po
+    InvalidFeedback przy pustej albo za długiej treści; RateLimitExceeded po
     przekroczeniu limitu z jednego IP; OSError przy błędzie połączenia z GitHubem.
+    Do limitu liczą się tylko założone zgłoszenia, żeby awaria GitHuba nie
+    blokowała pasażerowi kolejnych prób.
     """
     if not isinstance(text, str) or not text.strip():
-        raise ValueError("Wpisz treść zgłoszenia.")
+        raise InvalidFeedback("Wpisz treść zgłoszenia.")
     cleaned = text.strip()
     if len(cleaned) > MAX_TEXT_LEN:
-        raise ValueError(f"Zgłoszenie jest za długie (maksymalnie {MAX_TEXT_LEN} znaków).")
+        raise InvalidFeedback(f"Zgłoszenie jest za długie (maksymalnie {MAX_TEXT_LEN} znaków).")
 
+    _check_limit(client_ip)
+    created = _post_issue(build_title(cleaned), build_body(cleaned, meta))
     _record_hit(client_ip)
-    title = build_title(cleaned)
-    body = build_body(cleaned, meta)
-    return _post_issue(title, body)
+    return created

@@ -568,7 +568,11 @@ def init_routes(app):
         if not feedback.available():
             return jsonify({"error": "Zgłaszanie uwag jest chwilowo niedostępne (brak konfiguracji na serwerze)."}), 503
 
-        data = request.get_json(silent=True)
+        request.max_content_length = feedback.MAX_REQUEST_BYTES
+        try:
+            data = request.get_json(silent=True)
+        except RequestEntityTooLarge:
+            return jsonify({"error": "Zgłoszenie jest za duże."}), 413
         if not isinstance(data, dict):
             return jsonify({"error": "Nieprawidłowe dane zgłoszenia."}), 400
 
@@ -585,7 +589,7 @@ def init_routes(app):
                 },
                 request.remote_addr,
             )
-        except ValueError as e:
+        except feedback.InvalidFeedback as e:
             return jsonify({"error": str(e)}), 400
         except feedback.RateLimitExceeded:
             return jsonify({"error": "Wysłano zbyt wiele zgłoszeń. Spróbuj ponownie za godzinę."}), 429
