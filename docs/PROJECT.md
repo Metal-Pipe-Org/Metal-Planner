@@ -146,7 +146,8 @@ uzupełnia tylko brakujący koniec relacji — **gotowego wyszukiwania nie
 kasuje żaden klik w mapę, tylko przycisk ✕**, żeby przypadkowe kliknięcie
 nie zabrało wyników sprzed chwili.
 
-Nad polami stoi przełącznik **Stoję tutaj / Jestem w pojeździe**. Drugi tryb
+Nad polami stoi przełącznik **Stoję tutaj / Jestem w pojeździe** (na telefonie
+mały przycisk **🚋 w pojeździe** obok pola „skąd"). Drugi tryb
 zamienia „skąd" na trzy pola — linia, kierunek i najbliższy przystanek — bo
 pasażer w jadącym autobusie nie stoi w żadnym miejscu, które dałoby się wpisać
 w „skąd" (patrz sekcja „Start z pokładu pojazdu" i `onboard.py`). Każde z nich
@@ -206,7 +207,7 @@ jest cichy: zostaje poprzedni wynik.
 
 Cel wybrany przy **pustym** „skąd” znaczy „jadę stąd” (#275): aplikacja sama robi to samo co ◎ — pyta o pozycję, w razie czego „Stoisz na przystanku…?”, i od razu szuka. Gdy lokalizacji nie ma (odmowa, brak sygnału, brak API), zostaje zwykły komunikat ◎, a kursor przechodzi do „skąd”. Gotowego startu nic nie nadpisuje, a w trybie z pokładu pojazdu tego nie ma.
 
-**Wyszukiwanie w adresie (#283).** `?from=Katedra&to=Wojszyce&time=8:00&date=2026-10-21` wypełnia formularz i od razu szuka, jakby pasażer to wpisał; `from` i `to` to nazwa przystanku albo punkt z mapy jako `lat,lon`. Godzina i data działają jak ręcznie ustawione w formularzu (patrz „teraz” wyżej): link bez `time` i `date` znaczy „teraz” u odbiorcy, a link z samą datą zamraża też godzinę z pola. Do adresu godzina i data trafiają tylko wtedy, gdy są ręczne (date jako RRRR-MM-DD, pomijana, gdy to dziś; time jako G:MM albo GG:MM). Brakujące `from` albo `to` zostaje puste: link wypełnia to jedno pole, ustawia kursor w pustym i nie szuka (nic nie sięga po lokalizację samo). Jedyny wyjątek to `from=gps` — „moja lokalizacja” odbiorcy: pyta o pozycję i szuka, gdy jest cel; `to=gps` zostawia cel pusty. Po każdym wyszukaniu ten sam adres ląduje w pasku przeglądarki (`history.replaceState`), a ✕ go czyści. Start z ◎ (także z przycisku zapisanego miejsca) to `from=gps` — pozycja nadawcy nie trafia do adresu. Zapisane miejsce nie jest niczym szczególnym: jako punkt idzie do adresu jak każdy inny punkt z mapy (`lat,lon`). Start z pokładu pojazdu i ustawienia z ⚙ w adresie nie występują. Trasa otwarta z linku (także ta z `from=gps`) nie nadpisuje zapamiętanej ostatniej trasy (z jej ręczną godziną) ani podpowiedzi „ostatnich miejsc”, a pytanie „Wrócić do ostatniej trasy?” się nie pokazuje, bo formularz jest już wypełniony. Przycisk ⤴ w pasku aplikacji (obok ⚙) udostępnia ten adres: `navigator.share` z tytułem i adresem, a bez niego kopiuje go do schowka i na chwilę zmienia ikonę w ✓ (podpis „Skopiowano”); jest widoczny zawsze, a bez wyszukania udostępnia sam adres aplikacji. Serwer składa z `from`/`to`/`time`/`date` także podgląd linku w komunikatorach (`routes.link_preview`: `<title>`, `og:title`, `og:description`, `twitter:card`), bez liczenia trasy: tytuł „Katedra → Wojszyce” (przy `from=gps` „Z Twojej lokalizacji → Wojszyce”), opis „22.10 · 8:00”, data zawsze bezwzględna (podgląd jest cache'owany), a bez godziny i daty (czyli „teraz”) nie ma opisu wcale. Bez `from`/`to` strona nie ma tych znaczników.
+**Wyszukiwanie w adresie (#283).** `?from=Katedra&to=Wojszyce&time=8:00&date=2026-10-21` wypełnia formularz i od razu szuka, jakby pasażer to wpisał; `from` i `to` to nazwa przystanku albo punkt z mapy jako `lat,lon`. Godzina i data działają jak ręcznie ustawione w formularzu (patrz „teraz” wyżej): link bez `time` i `date` znaczy „teraz” u odbiorcy, a link z samą datą zamraża też godzinę z pola. Do adresu godzina i data trafiają tylko wtedy, gdy są ręczne (date jako RRRR-MM-DD, pomijana, gdy to dziś; time jako G:MM albo GG:MM). Brakujące `from` albo `to` zostaje puste: link wypełnia to jedno pole, ustawia kursor w pustym i nie szuka (nic nie sięga po lokalizację samo). Jedyny wyjątek to `from=gps` — „moja lokalizacja” odbiorcy: pyta o pozycję i szuka, gdy jest cel; `to=gps` zostawia cel pusty. Po każdym wyszukaniu ten sam adres ląduje w pasku przeglądarki (`history.replaceState`), a ✕ go czyści. Start z ◎ (także z przycisku zapisanego miejsca) to `from=gps` — pozycja nadawcy nie trafia do adresu. Zapisane miejsce nie jest niczym szczególnym: jako punkt idzie do adresu jak każdy inny punkt z mapy (`lat,lon`). Start z pokładu pojazdu i ustawienia z ⚙ w adresie nie występują. Trasa otwarta z linku (także ta z `from=gps`) nie nadpisuje zapamiętanej ostatniej trasy (z jej ręczną godziną) ani podpowiedzi „ostatnich miejsc”, a pytanie „Wrócić do ostatniej trasy?” się nie pokazuje, bo formularz jest już wypełniony. Przycisk ⤴ w pasku aplikacji (obok ⚙; na telefonie w zwiniętej linijce trasy, a sam adres aplikacji w zakładce „Więcej”) udostępnia ten adres: `navigator.share` z tytułem i adresem, a bez niego kopiuje go do schowka i na chwilę zmienia ikonę w ✓ (podpis „Skopiowano”); jest widoczny zawsze, a bez wyszukania udostępnia sam adres aplikacji. Serwer składa z `from`/`to`/`time`/`date` także podgląd linku w komunikatorach (`routes.link_preview`: `<title>`, `og:title`, `og:description`, `twitter:card`), bez liczenia trasy: tytuł „Katedra → Wojszyce” (przy `from=gps` „Z Twojej lokalizacji → Wojszyce”), opis „22.10 · 8:00”, data zawsze bezwzględna (podgląd jest cache'owany), a bez godziny i daty (czyli „teraz”) nie ma opisu wcale. Bez `from`/`to` strona nie ma tych znaczników.
 
 Druga strona tego samego (#319): ◎ jest takim samym wyborem startu jak podpowiedź, więc przy pustym „dokąd” też przenosi tam kursor (nie czekając na „Stoisz na przystanku…?”); przy wpisanym celu od razu szuka i kursora nie rusza. Klik w mapę kursora nie przenosi — zostawia mapę do wskazania celu. Przycisk „Moje miejsce” ma cel już ustawiony, więc kursor zostaje, gdzie był.
 
@@ -257,35 +258,30 @@ skrótów front dostaje z serwera (`#stop-abbrev`, `naming.ABBREVIATIONS`),
 żeby ta sama reguła nie istniała w dwóch kopiach: tej samej używa
 wyszukiwarka po stronie serwera (`gtfs._alias_key`).
 
-**Telefon (≤ 760 px) dostaje zakładki** zamiast panelu nachodzącego na mapę:
-dolny pasek „Mapa / Trasy (n) / Rozkład" przełącza to, co pod kartą
-wyszukiwania — albo lista propozycji na cały ekran, albo sama mapa (wtedy z panelu zostaje
-tylko karta „skąd/dokąd", bez nagłówka i podpowiedzi, żeby nie zjadały
-ekranu). Lista leży na własnym, jednolitym tle — mapa **zostaje pod spodem
-w DOM**, bo Leaflet musi znać rozmiar swojego kontenera, żeby poprawnie
-kadrować także wtedy, gdy patrzymy na listę (przy `display: none` dostałby
-zerowy kontener i policzył bezsensowny kadr); po prostu jej nie widać. Po znalezieniu połączeń widok przeskakuje na listę, a ✕ wraca na
-mapę, bo tam wybiera się nową relację. Zakładki zastępują ☰ (dwa mechanizmy
-chowania panelu naraz tylko by myliły).
+**Telefon (≤ 760 px) ma własny układ** (`static/phone.css` + `static/phone.js`)
+bez górnego paska — karta formularza zaczyna się tuż pod paskiem statusu,
+a na dole stoją zawsze widoczne trzy zakładki: **Podróż · Rozkłady · Więcej**
+(zastępują ☰ i ◷). Każda zakładka pamięta swój stan i ostatni widok, więc
+przejście do Rozkładów czy Więcej nie gubi wyniku Podróży. Po wyszukaniu karta
+zwija się do jednej linijki („Skąd → Dokąd, godzina" z ⤴ i ⌄ w Podróży,
+„Przystanek · odjazdy od …" albo plakietka linii z ⌄ w Rozkładach); stuknięcie
+rozwija pełną kartę formularza na tle dotychczasowego wyniku, a stuknięcie
+w mapę zwija ją z powrotem. W prawym dolnym rogu, nad zakładkami, pojawia się
+wtedy pionowa **pigułka widoków** z napisami: w Podróży **Schemat · Mapa ·
+Trasy**, w Rozkładach **Tekst · Mapa** (`syncTabs` w `app.js`). Listy („Trasy"
+i „Tekst") leżą na jednolitym tle (mapa **zostaje pod spodem w DOM**, żeby
+Leaflet znał rozmiar kontenera przy kadrowaniu), nie są zwężane i mają na końcu
+zapas miejsca wysokości pigułki, żeby ostatnią pozycję dało się spod niej
+wysunąć; „Schemat" pokazuje ten sam schemat blokowy co panel na komputerze, bez
+osobnego włączania w ⚙. Warstwy na mapie zbiera jeden przycisk 🗂 z liczbą
+włączonych warstw (żółty, gdy któraś ma ostrzeżenie) i rozwijaną listą z
+nazwami. Zakładka **Więcej** mieści to, co na szerokim ekranie stoi w pasku
+aplikacji: nazwę z datą wersji (w `DEV_MODE`), Ustawienia, Udostępnij
+aplikację, Zainstaluj aplikację i O aplikacji. Klasy widoku na `<body>` na
+szerokim ekranie nie robią nic — tam widać mapę i panel naraz. Kadr mapy liczy
+się zawsze pod widok mapy, także gdy patrzymy na listę albo schemat.
 
 **Mapa pod palcem (#274).** Na dotyku stuknięcia nie rozstrzyga Leaflet (on daje klik temu, co leży dokładnie pod punktem i jest narysowane na wierzchu), tylko `tapMap` w app.js: zbiera wszystko w zasięgu palca — kropki z celem 44 px, znaki DOM (pojazdy, numery w grupkach) powiększone do 44 px, linie z marginesem `FLOW_TAP_SLACK_PX` — i wybiera według `TAP_RANK` (start i cel, przesiadki, auta/rowery/Traficar, przystanki, pojazdy na żywo, numery, linie; przygaszone słupki miasta są tłem za liniami, bez powiększenia), a przy równej randze bliższe. Zwycięzca dostaje to samo co od Leafleta — najechanie i klik (`map._fireDOMEvent`) — więc robi to, co robił. Rangę niesie warstwa (`tapRank`, przy słupkach miasta liczona ze stylu, `tapVia` przy nieinteraktywnej kropce celu). Czy wskazuje palec, rozstrzyga ostatnie `pointerdown`, a nie szerokość ekranu; udawane zdarzenia myszy po stuknięciu nie dochodzą wtedy do Leafleta wcale. Mysz idzie dalej starą drogą. `#map` ma wyłączone zaznaczanie tekstu i menu przytrzymania (`-webkit-touch-callout`), żeby przytrzymanie nie wyciągało „Kopiuj / Przetłumacz".
-
-Trzecia zakładka, „Rozkład", to ta sama lista w **drugim trybie panelu**
-(rozkłady jazdy — patrz niżej) — na telefonie jedyne wejście w ten tryb, bo
-pływające ◷ jest tam schowane razem z ☰. Zakładek jest więc trzy, a stanu
-dwa wymiary: widok (`view-map`/`view-list`) i tryb (`mode-timetable`).
-Podświetlenie liczy się z obu klas na `<body>` (`syncTabs` w `app.js`),
-a nie z ostatniego kliknięcia — w rozkłady wchodzi się także spoza paska
-(przycisk „trasa" przy propozycji) i zakładki mają za tym nadążyć.
-„Mapa" trybu nie rusza: w rozkładach mapa to sposób wybrania przystanku
-(klik w słupek), a nie wyjście z nich; wychodzi się dopiero „Trasami",
-które przywracają wachlarz propozycji bez ponownego szukania. A że „Trasy"
-przy okazji zabierają z mapy na listę, karta rozkładu dostaje w tym jednym
-widoku (telefon + mapa) mały niebieski przycisk **✕ „Zamknij rozkład"** na prawym końcu wiersza z czasem — to samo wyjście
-z trybu, tyle że zostawia na ekranie mapę, na którą się właśnie patrzyło. Klasy `view-map`/`view-list` na
-`<body>` na szerokim ekranie nie robią nic — tam widać oba widoki naraz.
-Kadr mapy liczy się zawsze pod widok mapy, także gdy patrzymy na listę: to
-ten kadr zobaczymy po przełączeniu zakładki.
 
 Na czas szukania (dwa zapytania naraz: przepływy + lista) leci **kółko
 ładowania** w dwóch miejscach, bo w każdym widoku widać co innego: w
@@ -326,10 +322,9 @@ Z `DEV_MODE` pod nazwą aplikacji stoi data i godzina deployu (#446, `config.dep
 #### Rozkłady jazdy — drugi tryb panelu (`static/timetable.js`)
 
 Obok wyszukiwarki połączeń panel ma drugi tryb, przełączany przyciskiem
-**◷ Rozkłady** tuż obok ← (chowania panelu); na telefonie jest to trzecia
-zakładka na dole, „Rozkład", obok „Mapy" i „Tras". W widoku mapy karta
-rozkładu ma mały niebieski przycisk **✕ „Zamknij rozkład"** przy czasie — wychodzi z trybu bez
-schodzenia z mapy. Oba tryby zajmują to samo miejsce — wejście w rozkłady
+**◷ Rozkłady** tuż obok ← (chowania panelu); na telefonie jest to druga
+zakładka na dole, „Rozkłady", obok „Podróży" i „Więcej", z pigułką **Tekst ·
+Mapa** po wybraniu przystanku albo linii. Oba tryby zajmują to samo miejsce — wejście w rozkłady
 chowa okienko wyszukiwania, wyjście przywraca je razem z tym, co było
 narysowane na mapie, bez ponownego szukania.
 

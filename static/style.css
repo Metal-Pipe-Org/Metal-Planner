@@ -2046,9 +2046,11 @@ body.routes-off #results .notice.loading { display: none; }
    (pokazuje je phone.css). */
 .phone-only { display: none; }
 
-/* Dok z templates/index.html: tu go nie ma, pasek i okienko w rogu stoją
-   każde osobno. Kolumną jest tylko na telefonie (patrz phone.css). */
-#map-dock { display: contents; }
+/* Dok i owijki z templates/index.html: na szerokim ekranie nie tworzą
+   własnych pudełek, siatkami są tylko na telefonie (patrz phone.css). */
+#map-dock,
+.layer-list,
+.trip-fields { display: contents; }
 
 /* ------------------------------------ tablica odjazdów przesiadki --- */
 
@@ -2834,55 +2836,10 @@ body:not(.dev-mode) #dev-panel .dev-only { display: none; }
 
 /* ------------------------------------------- zakładki (tylko telefon) --- */
 
-#view-tabs {
-    display: none;               /* na szerokim ekranie widać oba widoki naraz */
-    position: fixed;
-    z-index: 1200;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    gap: 4px;
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
-    background: rgba(255, 255, 255, 0.94);
-    backdrop-filter: blur(10px);
-    border-top: 1px solid var(--line);
-}
-
-.tab {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    flex: 1;
-    height: 44px;
-    border: none;
-    border-radius: 10px;
-    background: none;
-    font: inherit;
-    font-weight: 600;
-    color: var(--ink-soft);
-    cursor: pointer;
-    user-select: none;                       /* stuknięcie nie ma zaznaczać etykiety */
-    -webkit-tap-highlight-color: transparent;
-}
-
-.tab.active {
-    background: var(--surface-alt);
-    color: var(--accent);
-}
-
-.tab-count {
-    min-width: 20px;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--accent);
-    color: #fff;
-    font-size: 11px;
-    font-weight: 700;
-    line-height: 18px;
-}
-
-.tab-count[hidden] { display: none; }
+/* Zakładki i pigułka widoków są wyłącznie dla telefonu - ich wygląd siedzi
+   w phone.css, tu zostaje tylko ich schowanie na szerokim ekranie. */
+#view-tabs,
+#view-pill { display: none; }
 
 /* --------------------------------------------------------------- PWA --- */
 
@@ -3092,12 +3049,6 @@ body.mode-timetable .time-headline { display: none; }
 }
 
 .time-field.date-only .tt-hour-row { display: none; }
-
-/* "Zamknij rozkład" - patrz index.html: pokazuje się TYLKO w widoku mapy na
-   telefonie, gdzie karta rozkładu jest jedyną rzeczą nad mapą. Mały niebieski
-   ✕ stoi z prawej strony wiersza czasu (jak „Szukaj" w wyszukiwarce), więc
-   karta nie rośnie. */
-.tt-close { display: none; }
 
 /* Kółko ładowania siedzi w ramce czasu, przy prawej krawędzi - przycisku
    "Pokaż" nie ma, więc nie ma go gdzie postawić, a szukanie musi być widoczne. */

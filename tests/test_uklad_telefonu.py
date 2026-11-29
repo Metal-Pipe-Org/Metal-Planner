@@ -98,7 +98,7 @@ UKLAD_JS = """async (mapView) => {
 
     if (mapView) {
         const overlays = ['#sidebar', '.layer-bar', '.places-bar', '#time-headline', '#flow-panel',
-                          '#tt-results', '#view-tabs']
+                          '#tt-results', '#view-pill', '#view-tabs']
             .map(sel => document.querySelector(sel)).filter(el => visible(el) && !el.hidden);
         for (let i = 0; i < overlays.length; i++) {
             for (let j = i + 1; j < overlays.length; j++) {
@@ -185,19 +185,20 @@ def przebieg(request, adres, przegladarka):
     page.route("**/tile.openstreetmap.org/**", lambda route: route.abort())
 
     uklad = {}
-    pasek = {}
 
     def zmierz(stan, widok_mapy):
         uklad[stan] = page.evaluate(UKLAD_JS, widok_mapy)
-        pasek[stan] = page.evaluate(PASEK_JS)
 
     page.goto(adres)
     page.wait_for_selector("#start")
-    telefon = page.is_visible("#view-tabs") and not page.is_visible("#rotate-cover")
+    telefon = (page.is_visible("#view-tabs") and not page.is_visible(".app-bar-row")
+               and not page.is_visible("#rotate-cover"))
     zmierz("start", True)
-    page.click("#mode-vehicle")
+    page.click("#vehicle-toggle")
+    w_pojezdzie = {"aktywny": "active" in page.get_attribute("#vehicle-toggle", "class").split(),
+                   "zamien": page.is_visible("#swap")}
     zmierz("jestem w pojeździe", True)
-    page.click("#mode-place")
+    page.click("#vehicle-toggle")
 
     page.fill("#time", "12:00")
     _wybierz(page, "#start", TRASA[0])
@@ -212,44 +213,55 @@ def przebieg(request, adres, przegladarka):
     zmierz("po wyszukaniu", True)
     zwiniety = {
         "linijka": page.is_visible(".search-summary"),
+        "udostepnij": page.is_visible("#summary-share"),
+        "pigulka": page.is_visible("#view-pill"),
         "pola": page.is_visible("#start"),
         "wysokosc": page.evaluate("document.querySelector('.search-card').getBoundingClientRect().height"),
     }
 
+    page.click('#view-pill [data-view="scheme"]')
+    zmierz("widok Schemat", False)
+    schemat_widoczny = page.is_visible("#scheme-canvas svg")
+
+    page.click('#view-pill [data-view="list"]')
+    zmierz("widok Trasy", False)
+
+    page.click('#view-pill [data-view="map"]')
     page.click(".search-summary")
     zmierz("rozwinięty formularz", True)
 
-    page.click('#view-tabs [data-view="list"]')
-    zmierz("zakładka Trasy", False)
-
     w_rozkladzie = "document.body.classList.contains('mode-timetable')"
-    page.click('#view-tabs [data-view="timetable"]')
-    zmierz("zakładka Rozkład, nic nie wybrano", False)
-    page.click('#view-tabs [data-view="map"]')
-    z_pustego = {"wciaz_rozklad": page.evaluate(w_rozkladzie),
-                 "wyszukiwarka": page.is_visible(".search-card")}
+    page.click('#view-tabs [data-tab="tt"]')
+    zmierz("zakładka Rozkłady, nic nie wybrano", True)
 
-    page.click('#view-tabs [data-view="timetable"]')
     _wybierz(page, "#tt-query", PRZYSTANEK)
     page.wait_for_selector("#tt-results .tt-rows, #tt-results .card")
     page.wait_for_timeout(1000)
-    zmierz("zakładka Rozkład, przystanek", False)
-    page.click('#view-tabs [data-view="map"]')
+    zmierz("zakładka Rozkłady, przystanek", False)
+    page.click('#view-pill [data-view="map"]')
     z_wybranego = {"wciaz_rozklad": page.evaluate(w_rozkladzie),
-                   "zamknij": page.is_visible("#tt-close")}
+                   "zwiniety": page.is_visible(".tt-summary")}
     zmierz("rozkład na mapie", True)
 
-    page.click("#dev-toggle")
-    pasek["ustawienia"] = page.evaluate(PASEK_JS)
+    page.click('#view-tabs [data-tab="more"]')
+    zmierz("zakładka Więcej", False)
+    wiecej = page.is_visible("#more-page")
+
+    page.click('#view-tabs [data-tab="trip"]')
+    pamieta_podroz = (not page.evaluate(w_rozkladzie)
+                      and page.is_visible("#view-pill")
+                      and page.evaluate("document.body.classList.contains('has-trip-result')"))
 
     context.close()
-    return {"telefon": telefon, "uklad": uklad, "pasek": pasek, "zwiniety": zwiniety,
-            "z_pustego": z_pustego, "z_wybranego": z_wybranego, "bledy": bledy}
+    return {"telefon": telefon, "uklad": uklad, "w_pojezdzie": w_pojezdzie,
+            "zwiniety": zwiniety, "schemat": schemat_widoczny,
+            "z_wybranego": z_wybranego, "wiecej": wiecej,
+            "pamieta_podroz": pamieta_podroz, "bledy": bledy}
 
 
 def test_uklad_telefonu_obowiazuje(przebieg):
     """Kontrola samego scenariusza - telefon w pionie ma układ telefonu
-    (zakładki na dole) i nie ma na nim zasłony od obrotu."""
+    (zakładki na dole, brak górnego paska) i nie ma na nim zasłony od obrotu."""
     assert przebieg["telefon"]
 
 
@@ -260,26 +272,27 @@ def test_nic_nie_wystaje_ani_nie_nachodzi(przebieg):
     assert not problemy, json.dumps(problemy, ensure_ascii=False, indent=2)
 
 
-def test_wyszukanie_zwija_formularz_do_jednej_linijki(przebieg):
-    """Po wyszukaniu formularz ustępuje mapie: zostaje jedna linijka
-    „skąd → dokąd, godzina", pól nie widać."""
+def test_w_pojezdzie_chowa_zamiane_kierunku(przebieg):
+    """Przycisk 🚋 obok „Skąd" włącza start z pojazdu i chowa ⇅."""
+    p = przebieg["w_pojezdzie"]
+    assert p["aktywny"] and not p["zamien"], p
+
+
+def test_wyszukanie_zwija_formularz_i_pokazuje_pigulke(przebieg):
+    """Po wyszukaniu formularz zwija się do jednej linijki z ⤴, pojawia się
+    pigułka widoków, a widok „Schemat" rysuje schemat blokowy."""
     z = przebieg["zwiniety"]
-    assert z["linijka"] and not z["pola"], z
+    assert z["linijka"] and z["udostepnij"] and z["pigulka"] and not z["pola"], z
     assert z["wysokosc"] <= 64, z
+    assert przebieg["schemat"]
 
 
-def test_mapa_zamyka_pusty_rozklad(przebieg):
-    """W rozkładzie nic nie wybrano - „Mapa" wraca od razu do wyszukiwania
-    tras, bez zamykania czegoś, w czym nic nie ma."""
-    p = przebieg["z_pustego"]
-    assert not p["wciaz_rozklad"] and p["wyszukiwarka"], p
-
-
-def test_wybrany_rozklad_zostaje_na_mapie(przebieg):
-    """Z wybranym rozkładem „Mapa" pokazuje go na mapie, a wyjście to
-    „Zamknij rozkład"."""
+def test_zakladki_pamietaja_stan_i_maja_wiecej(przebieg):
+    """Rozkłady zostają na mapie ze zwiniętą linijką przystanku, zakładka
+    Więcej otwiera swoją stronę, a powrót do Podróży zachowuje jej wynik."""
     p = przebieg["z_wybranego"]
-    assert p["wciaz_rozklad"] and p["zamknij"], p
+    assert p["wciaz_rozklad"] and p["zwiniety"], p
+    assert przebieg["wiecej"] and przebieg["pamieta_podroz"]
 
 
 # Rząd przycisków pod nazwą aplikacji na komputerze: wszystkie w jednym rzędzie
@@ -312,7 +325,7 @@ RZAD_JS = """async () => {
 
 
 def test_pasek_przyciskow_w_jednym_rzedzie(adres, przegladarka):
-    """Komplet: pięć warstw (z 🅿, który dokłada się przy zapalonych autach
+    """Komplet: sześć warstw (z 🅿, który dokłada się przy zapalonych autach
     i włączonym przycisku strefy) i trzy moje miejsca - w panelu stałej
     szerokości, więc każdy kolejny przycisk zjada zapas rzędu."""
     context = przegladarka.new_context(viewport={"width": 1280, "height": 800},
@@ -332,7 +345,7 @@ def test_pasek_przyciskow_w_jednym_rzedzie(adres, przegladarka):
     }""")
     pasek = page.evaluate(RZAD_JS)
     context.close()
-    assert pasek["count"] == 8, pasek
+    assert pasek["count"] == 9, pasek
     assert not pasek["problems"], pasek["problems"]
 
 
@@ -345,13 +358,6 @@ def test_bez_bledow_javascriptu(przebieg):
 def _rozne_paski(pasek):
     wzor = next(iter(pasek.values()))
     return {stan: p for stan, p in pasek.items() if p != wzor}
-
-
-def test_pasek_z_nazwa_taki_sam_na_kazdej_zakladce(przebieg):
-    """#257: pasek z nazwą nie zmienia wysokości ani miejsca ⚙ między
-    zakładkami i widokami - przedtem na „Rozkładzie" rósł o 8 px."""
-    pasek = przebieg["pasek"]
-    assert not _rozne_paski(pasek), json.dumps(pasek, ensure_ascii=False, indent=2)
 
 
 def test_pasek_z_nazwa_taki_sam_na_komputerze(adres, przegladarka):
@@ -533,7 +539,11 @@ def _panel_ustawien(przegladarka, adres, viewport, **opcje):
     page.route("**/tile.openstreetmap.org/**", lambda route: route.abort())
     page.goto(adres)
     page.wait_for_selector("#start")
-    page.click("#dev-toggle")
+    if opcje.get("is_mobile"):
+        page.click('#view-tabs [data-tab="more"]')
+        page.click('#more-page [data-click="dev-toggle"]')
+    else:
+        page.click("#dev-toggle")
     # Panel się wysuwa (transform + opacity) - mierzy się dopiero po animacji.
     page.wait_for_function("""() => {
         const panel = document.getElementById('dev-panel');

@@ -142,6 +142,7 @@ const devMode = document.body.classList.contains('dev-mode');
 // w nich, w sekcjach DEV.
 const devPanel = $('dev-panel');
 const devToggle = $('dev-toggle');
+let closeDev = () => {};
 if (devPanel) {
     const setDev = (open, persist = true) => {
         devPanel.classList.toggle('hidden', !open);
@@ -154,6 +155,7 @@ if (devPanel) {
         if (open) devPanel.dispatchEvent(new Event('settings-open'));
         if (persist) saveUiState({devOpen: open});
     };
+    closeDev = () => setDev(false, false);
     // Na telefonie panel przykrywa cały ekran - otwarty sam po odświeżeniu
     // zasłaniałby aplikację, o którą nikt jeszcze nie zapytał.
     setDev(!!uiState.devOpen && !phoneLayout.active(), false);
@@ -229,37 +231,59 @@ timeInput.addEventListener('blur', () => {
     timeInput.value = String(hours).padStart(2, '0') + ':' + String(minutes).padStart(2, '0');
 });
 
-// Na telefonie panel i mapa nie mieszczą się naraz, więc zamiast nachodzić
-// na siebie przełączają się zakładkami (na szerokim ekranie klasy widoku
-// nic nie robią - tam widać jedno i drugie). Karta wyszukiwania zostaje
-// widoczna w obu widokach; zakładki przełączają to, co pod nią.
+// Na telefonie na dole stoją trzy zakładki (Podróż · Rozkłady · Więcej),
+// a nad nimi, po wyszukaniu, pionowa pigułka widoków (Schemat · Mapa · Trasy
+// w Podróży, Tekst · Mapa w Rozkładach). Na szerokim ekranie klasy widoku
+// nic nie robią - tam widać mapę i panel naraz.
 const viewTabs = $('view-tabs');
-const tabCount = $('tab-count');
+const viewPill = $('view-pill');
+// Każda zakładka pamięta ostatnio wybrany widok; przed pierwszym wynikiem
+// zawsze pokazuje mapę z rozwiniętym formularzem.
+const viewOf = {trip: 'map', tt: 'list'};
 
-/** Zakładki są trzy, a stan, który opisują, ma dwa wymiary: widok
-    (mapa/lista) i tryb panelu (wyszukiwarka/rozkłady - patrz timetable.js).
-    "Trasy" i "Rozkład" to ta sama lista w dwóch trybach, więc podświetlenie
-    liczy się z obu klas na <body>, zamiast pamiętać ostatnio kliknięte:
-    w tryb rozkładów wchodzi się także spoza paska (pływające ◷, przycisk
-    "trasa" przy propozycji) i zakładki mają za tym nadążyć. */
+const activeModeKey = () => document.body.classList.contains('mode-timetable') ? 'tt' : 'trip';
+const modeHasResult = key => document.body.classList.contains(
+    key === 'tt' ? 'has-tt-result' : 'has-trip-result');
+
+/** Zakładki na dole i pigułka widoków liczą się z klas na <body>: w tryb
+    rozkładów wchodzi się także spoza paska (pływające ◷, przycisk "trasa"
+    przy propozycji) i zakładki mają za tym nadążyć. */
 function syncTabs() {
     if (!viewTabs) return;
-    const current = !document.body.classList.contains('view-list') ? 'map'
-        : document.body.classList.contains('mode-timetable') ? 'timetable'
-        : 'list';
+    const more = document.body.classList.contains('tab-more');
+    const mode = activeModeKey();
+    const currentTab = more ? 'more' : mode;
     for (const tab of viewTabs.querySelectorAll('.tab')) {
-        const on = tab.dataset.view === current;
+        const on = tab.dataset.tab === currentTab;
         tab.classList.toggle('active', on);
         tab.setAttribute('aria-pressed', String(on));
     }
+    const hasResult = !more && modeHasResult(mode);
+    let view = hasResult ? viewOf[mode] : 'map';
+    if (view === 'list' && mode === 'trip' && document.body.classList.contains('routes-off')) {
+        view = 'map';
+    }
+    document.body.classList.toggle('view-list', view === 'list');
+    document.body.classList.toggle('view-scheme', view === 'scheme');
+    document.body.classList.toggle('view-map', view === 'map');
+    if (viewPill) {
+        const listBtn = viewPill.querySelector('[data-view="list"]');
+        if (listBtn) listBtn.textContent = mode === 'tt' ? 'Tekst' : 'Trasy';
+        for (const button of viewPill.querySelectorAll('button')) {
+            const on = button.dataset.view === view;
+            button.classList.toggle('active', on);
+            button.setAttribute('aria-pressed', String(on));
+        }
+    }
+    if (view === 'scheme') {
+        requestAnimationFrame(() => { if (typeof fitScheme === 'function') fitScheme(); });
+    }
 }
 
-/** Sam widok; trybu panelu NIE rusza. Rozkłady wołają to po wczytaniu treści
-    ("pokaż listę"), a nie po to, żeby wrócić do wyszukiwarki. */
+/** Sam widok bieżącej zakładki; trybu panelu NIE rusza. */
 function setView(view) {
     if (!viewTabs) return;
-    document.body.classList.toggle('view-list', view === 'list');
-    document.body.classList.toggle('view-map', view !== 'list');
+    viewOf[activeModeKey()] = view;
     syncTabs();
 }
 
@@ -267,18 +291,24 @@ if (viewTabs) {
     viewTabs.addEventListener('click', event => {
         const tab = event.target.closest('.tab');
         if (!tab) return;
-        const view = tab.dataset.view;
-        // "Mapa" zostawia tryb taki, jaki jest: w rozkładach mapa pokazuje
-        // wybrany rozkład (i ma „Zamknij rozkład"). Pusty rozkład nie ma czego
-        // pokazać - wtedy "Mapa" wraca od razu do wyszukiwarki, zamiast
-        // kazać zamykać coś, w czym nic nie wybrano.
-        if (window.timetableMode) {
-            if (view !== 'map') window.timetableMode.setMode(view === 'timetable');
-            else if (!window.timetableMode.hasContent()) window.timetableMode.setMode(false);
+        const next = tab.dataset.tab;
+        closeDev();
+        if (next === 'more') {
+            document.body.classList.add('tab-more');
+            syncTabs();
+            return;
         }
-        setView(view === 'map' ? 'map' : 'list');
+        document.body.classList.remove('tab-more');
+        if (window.timetableMode) window.timetableMode.setMode(next === 'tt');
+        else syncTabs();
     });
-    setView('map');
+    if (viewPill) {
+        viewPill.addEventListener('click', event => {
+            const button = event.target.closest('button[data-view]');
+            if (button) setView(button.dataset.view);
+        });
+    }
+    syncTabs();
 }
 
 const startInput = $('start');
@@ -5057,15 +5087,7 @@ function renderJourneys() {
             ${bikeNoteHtml()}
         </div>`;
     resultsBox.classList.toggle('collapsed', resultsCollapsed);
-
-    setTabCount(journeys.length);
     scrollToSelected();
-}
-
-function setTabCount(count) {
-    if (!tabCount) return;
-    tabCount.textContent = count;
-    tabCount.hidden = !count;
 }
 
 function scrollToSelected() {
@@ -5147,6 +5169,9 @@ const obMsg = $('ob-msg');
 const obSummary = $('ob-summary');
 const modePlaceButton = $('mode-place');
 const modeVehicleButton = $('mode-vehicle');
+// To samo na telefonie: jeden przycisk „w pojeździe" obok „Skąd" zamiast
+// dwóch połówek przełącznika (patrz index.html).
+const vehicleToggle = $('vehicle-toggle');
 
 // Ta sama lista linii, co w trybie rozkładów (#line-names, patrz
 // timetables.all_lines) - jedzie w stronie, więc pole "linia" podpowiada bez
@@ -5325,7 +5350,8 @@ function setStartMode(vehicle, focus = true) {
     onboardOn = vehicle;
     document.body.classList.toggle('start-onboard', vehicle);
     syncOnboardView();
-    for (const [button, on] of [[modeVehicleButton, vehicle], [modePlaceButton, !vehicle]]) {
+    for (const [button, on] of [[modeVehicleButton, vehicle], [modePlaceButton, !vehicle],
+                                [vehicleToggle, vehicle]]) {
         button.classList.toggle('active', on);
         button.setAttribute('aria-pressed', String(on));
     }
@@ -5394,6 +5420,7 @@ function fillStops() {
 if (obLineInput) {
     modePlaceButton.addEventListener('click', () => setStartMode(false));
     modeVehicleButton.addEventListener('click', () => setStartMode(true));
+    vehicleToggle.addEventListener('click', () => setStartMode(!onboardOn));
 
     // Podpowiedzi numerów linii - plakietka w kolorze pojazdu, tak samo jak
     // w trybie rozkładów (patrz timetable.js): numer JEST plakietką, więc
@@ -5465,7 +5492,8 @@ function resetResults() {
     renderVehicles();
     renderScheme(null);
     resultsBox.innerHTML = '';
-    setTabCount(0);
+    document.body.classList.remove('has-trip-result');
+    syncTabs();
 }
 
 function showError(message, suggestions) {
@@ -6716,13 +6744,13 @@ function clearSchemeHighlight() {
     for (const element of canvas.querySelectorAll('g.scheme-pick')) element.classList.remove('scheme-pick');
 }
 
-/** Schemat do panelu obok mapy - albo panel schowany, gdy przełącznik jest
-    wyłączony albo odpowiedź schematu nie ma (null: mapa zeszła z ekranu). */
+/** Schemat do panelu obok mapy (szeroki ekran, gdy włączone ustawienie) albo
+    do widoku „Schemat" w pigułce telefonu - inaczej panel schowany. */
 function renderScheme(data) {
     lastSchemeData = data;
     const panel = $('scheme-panel');
     hideSchemeTip();
-    if (!data || !data.scheme || !setting('scheme-on')) {
+    if (!data || !data.scheme || (!setting('scheme-on') && !phoneLayout.active())) {
         panel.hidden = true;
         $('scheme-canvas').innerHTML = '';
         $('scheme-moves').innerHTML = '';
@@ -7015,7 +7043,8 @@ function applySchemeView() {
 function fitScheme() {
     const viewport = $('scheme-viewport');
     const svg = viewport.querySelector('svg');
-    if (!svg || schemeCollapsed) return;
+    if (!svg || (!phoneLayout.active() && schemeCollapsed)) return;
+    if (!viewport.clientWidth || !viewport.clientHeight) return;
     const box = svg.viewBox.baseVal;
     svg.setAttribute('width', box.width);
     svg.setAttribute('height', box.height);
@@ -7296,6 +7325,8 @@ function applyStage(run, data) {
         clearFlow();
         hideObWarn();
         renderScheme(null);
+        document.body.classList.remove('has-trip-result');
+        syncTabs();
         showError(data.error, data.suggestions);
         return;
     }
@@ -7319,6 +7350,8 @@ function applyStage(run, data) {
     }
     if (search && !search.found) {
         search.found = true;
+        document.body.classList.add('has-trip-result');
+        syncTabs();
         // Formularz na telefonie zwija się dopiero przy wyniku - przy
         // błędzie zostaje rozwinięty do poprawki (patrz phone.js).
         document.dispatchEvent(new Event('planner:found'));
@@ -7582,35 +7615,48 @@ function syncAddress() {
 }
 
 const SHARE_DONE_MS = 1500;
-let shareDoneTimer = null;
+const shareDoneTimers = new Map();
 
 /** Arkusz udostępniania tam, gdzie system go ma (telefony, Safari), a poza
-    tym schowek - z cichym potwierdzeniem na samej ikonie. */
-$('share').addEventListener('click', async event => {
-    const button = event.currentTarget;
+    tym schowek - z cichym potwierdzeniem na samej ikonie. Przycisków jest
+    kilka (pasek aplikacji, na telefonie zwinięta karta i zakładka Więcej),
+    więc ✓ dostaje ten, który kliknięto. */
+async function shareLink(button, url) {
     if (navigator.share) {
         try {
-            await navigator.share({title: 'Metal Planner', url: location.href});
+            await navigator.share({title: 'Metal Planner', url});
             return;
         } catch (error) {
             if (error.name === 'AbortError') return;
         }
     }
     try {
-        await navigator.clipboard.writeText(location.href);
+        await navigator.clipboard.writeText(url);
     } catch {
         // schowek zablokowany (np. strona po http) - zostaje ręczne kopiowanie
-        window.prompt('Skopiuj link:', location.href);
+        window.prompt('Skopiuj link:', url);
         return;
     }
-    button.textContent = '✓';
+    const icon = button.querySelector('.more-icon') || button;
+    button.dataset.title ??= button.title;
+    icon.textContent = '✓';
     button.title = 'Skopiowano';
-    clearTimeout(shareDoneTimer);
-    shareDoneTimer = setTimeout(() => {
-        button.textContent = '⤴';
-        button.title = 'Udostępnij link do tej trasy';
-    }, SHARE_DONE_MS);
+    clearTimeout(shareDoneTimers.get(button));
+    shareDoneTimers.set(button, setTimeout(() => {
+        icon.textContent = '⤴';
+        button.title = button.dataset.title;
+    }, SHARE_DONE_MS));
+}
+
+$('share').addEventListener('click', event => shareLink(event.currentTarget, location.href));
+// Telefon (phone.js, index.html): ⤴ w zwiniętej karcie udostępnia trasę,
+// a wiersz w zakładce Więcej - samą aplikację, bez trasy.
+$('summary-share').addEventListener('click', event => {
+    event.stopPropagation();   // stuknięcie w linijkę rozwija formularz
+    shareLink(event.currentTarget, location.href);
 });
+$('more-share').addEventListener('click', event =>
+    shareLink(event.currentTarget, location.origin + location.pathname));
 
 /** Wchodząc z linku: formularz wypełnia się tak, jakby pasażer to wpisał,
     a gdy są oba końce, od razu szuka. Brakujący koniec zostaje pusty z kursorem
@@ -8255,15 +8301,13 @@ function showStartMode(on) {
 // Propozycje tras da się wyłączyć w całości (sekcja „Wygląd aplikacji") -
 // zostaje sama mapa, a serwer listy w ogóle nie składa (patrz queryParams).
 // Znika lista, jej nagłówek ze strzałką i karta „Szukam połączeń…” (czeka
-// na listę), ale nie błędy w tym samym miejscu: te mówią o wyszukiwaniu. Na telefonie znika też zakładka „Trasy".
+// na listę), ale nie błędy w tym samym miejscu: te mówią o wyszukiwaniu. Na telefonie znika też przycisk „Trasy" w pigułce.
 function showRoutes(on) {
     document.body.classList.toggle('routes-off', !on);
     // Ustawienia samej listy bez listy nic nie zmieniają.
     $('transfer-gain').closest('.set-row').hidden = !on;
     $('via-open').closest('.set-row').hidden = !on;
-    const onRoutes = document.body.classList.contains('view-list')
-        && !document.body.classList.contains('mode-timetable');
-    if (!on && onRoutes) document.querySelector('#view-tabs [data-view="map"]').click();
+    syncTabs();
 }
 // Widok telefonu wraca na ostatnią zakładkę dopiero pod koniec wczytywania -
 // wtedy okazuje się, czy nie stoi się na schowanej „Trasy".
@@ -9560,6 +9604,7 @@ function suspendPlanner() {
     // zostawione, wisiałoby nad rozkładami z tablicą sprzed przejścia (a od
     // niedawna również z przyciskiem „trasa", którym się tu weszło).
     hideSidePanel();
+    hideSchemeTip();
 }
 
 function resumePlanner() {

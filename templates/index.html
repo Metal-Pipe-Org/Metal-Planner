@@ -202,9 +202,10 @@
             </div>
             <button id="install" class="icon-button" title="Zainstaluj aplikację"
                     aria-label="Zainstaluj aplikację" hidden>⤓</button>
-            {# Stoi w pasku aplikacji, bo ten jest w każdym widoku, także przy zwiniętym
-               formularzu na telefonie. Zawsze widoczny: udostępnia adres z paska,
-               a ten bez wyszukania to sam adres aplikacji. #}
+            {# Stoi w pasku aplikacji, bo ten jest w każdym widoku. Zawsze widoczny:
+               udostępnia adres z paska, a ten bez wyszukania to sam adres
+               aplikacji. Na telefonie paska nie ma: trasę udostępnia ⤴
+               w zwiniętej karcie, a aplikację wiersz w zakładce Więcej. #}
             <button id="share" class="icon-button" title="Udostępnij link do tej trasy"
                     aria-label="Udostępnij link do tej trasy">⤴</button>
             <button id="dev-toggle" class="icon-button" title="Ustawienia"
@@ -230,30 +231,40 @@
                podpisów nie do odróżnienia. #}
         <div class="app-tools">
         <div class="layer-bar" role="group" aria-label="Warstwy na mapie">
-            <button id="vehicles-toggle" class="icon-button layer-button"
+            {# Na telefonie warstwy to jeden przycisk z liczbą włączonych (żółty,
+               gdy któraś ma problem), a lista z nazwami rozwija się pod nim
+               (phone.js). Na szerokim ekranie przycisku nie ma, a .layer-list
+               nie tworzy pudełka - przyciski stoją w rzędzie jak dotąd. #}
+            <button type="button" id="layers-menu" class="icon-button layers-menu phone-only"
+                    title="Warstwy mapy" aria-label="Warstwy mapy"
+                    aria-expanded="false" aria-controls="layer-list">🗂<span
+                    class="layers-count" id="layers-count">0</span></button>
+            <div class="layer-list" id="layer-list">
+            <button id="vehicles-toggle" class="icon-button layer-button" data-name="Pojazdy na żywo"
                     title="Autobusy i tramwaje na żywo"
                     aria-label="Pokaż autobusy i tramwaje na żywo"
                     aria-pressed="false">◉</button>
-            <button id="trains-toggle" class="icon-button layer-button"
+            <button id="trains-toggle" class="icon-button layer-button" data-name="Pociągi"
                     title="Pociągi: stacje PKP i przejazdy koleją"
                     aria-label="Uwzględniaj i pokazuj pociągi"
                     aria-pressed="true">🚆</button>
-            <button id="cars-toggle" class="icon-button layer-button"
+            <button id="cars-toggle" class="icon-button layer-button" data-name="Traficar"
                     title="Wolne auta Traficara"
                     aria-label="Pokaż wolne auta Traficara"
                     aria-pressed="false">🚗</button>
-            <button id="zone-toggle" class="icon-button layer-button"
+            <button id="zone-toggle" class="icon-button layer-button" data-name="Strefa Traficara"
                     title="Strefa, w której da się oddać auto Traficara"
                     aria-label="Pokaż strefę oddawania aut Traficara"
                     aria-pressed="false" hidden>🅿</button>
-            <button id="bikes-toggle" class="icon-button layer-button"
+            <button id="bikes-toggle" class="icon-button layer-button" data-name="Rowery"
                     title="Rowery miejskie zwykłe, bez wspomagania (WRM)"
                     aria-label="Pokaż zwykłe rowery miejskie"
                     aria-pressed="false">🚲</button>
-            <button id="bikes-electric-toggle" class="icon-button layer-button"
+            <button id="bikes-electric-toggle" class="icon-button layer-button" data-name="Rowery elektryczne"
                     title="Rowery miejskie elektryczne (WRM)"
                     aria-label="Pokaż elektryczne rowery miejskie"
                     aria-pressed="false">⚡</button>
+            </div>
         </div>
 
         {#
@@ -286,12 +297,18 @@
 
     <div class="card search-card">
 
-        {# Drugi ◎ tylko dla zwiniętej karty na telefonie (patrz phone.css):
-           formularz z pierwszym jest wtedy schowany, a odświeżanie pozycji
-           (#267) ma się dać przełączyć bez rozwijania. Stan i podpis ustawia
-           syncAutoRefresh w app.js. #}
-        <button type="button" id="locate-peek" class="icon-button locate-peek"
-                title="Odświeżaj co 30 s" aria-label="Odświeżaj moją lokalizację co 30 sekund">◎</button>
+        {# Zwinięta karta na telefonie (phone.js, phone.css): jedna linijka
+           „Skąd → Dokąd, godzina" z ⤴ i ⌄, a przy starcie z ◎ także drugim ◎
+           odświeżania pozycji (#267, syncAutoRefresh w app.js). #}
+        <div class="search-summary-bar phone-only">
+            <button type="button" class="search-summary" aria-label="Zmień wyszukiwanie"></button>
+            <button type="button" id="locate-peek" class="icon-button locate-peek"
+                    title="Odświeżaj co 30 s" aria-label="Odświeżaj moją lokalizację co 30 sekund">◎</button>
+            <button type="button" id="summary-share" class="icon-button summary-icon"
+                    title="Udostępnij link do tej trasy" aria-label="Udostępnij link do tej trasy">⤴</button>
+            <button type="button" class="icon-button summary-icon search-summary-open"
+                    title="Zmień wyszukiwanie" aria-label="Rozwiń formularz">⌄</button>
+        </div>
 
         {#
           Skąd zaczyna się podróż. Domyślnie ze STOJĄCEGO MIEJSCA — przystanku
@@ -310,6 +327,7 @@
                     aria-pressed="false">Jestem w pojeździe</button>
         </div>
 
+        <div class="trip-fields">
         {#
           Trzy pola zamiast „skąd": linia, kierunek z czoła pojazdu i przystanek,
           który mam przed sobą. Kierunek i przystanek to listy, nie pola tekstowe
@@ -404,8 +422,13 @@
                         aria-label="Podpowiedzi przystanków"></ul>
                 </div>
             </div>
+            {# Na telefonie stoi obok „Skąd" (i obok wyboru pojazdu) zamiast
+               dwóch połówek .start-mode wyżej (patrz phone.css). #}
+            <button type="button" id="vehicle-toggle" class="vehicle-toggle phone-only"
+                    title="Jestem w pojeździe" aria-pressed="false">🚋<small>w pojeździe</small></button>
             <button id="swap" class="icon-button" title="Zamień miejscami"
                     aria-label="Zamień początek z celem">⇅</button>
+        </div>
         </div>
 
         <p class="locate-msg" id="locate-msg" role="status" hidden></p>
@@ -471,6 +494,12 @@
     #}
     <div class="card timetable-card" id="timetable-card">
 
+        <div class="tt-summary-bar phone-only">
+            <button type="button" class="tt-summary" aria-label="Zmień rozkład"></button>
+            <button type="button" class="icon-button summary-icon tt-summary-open"
+                    title="Zmień rozkład" aria-label="Rozwiń wyszukiwanie rozkładu">⌄</button>
+        </div>
+
         {#
           JEDNO pole na linię i na przystanek. Rozdzielenie ich zakładkami
           kazało wybrać rodzaj rozkładu, zanim w ogóle było wiadomo, czego się
@@ -516,15 +545,6 @@
                     </div>
                     <span class="spinner tt-spinner" aria-hidden="true"></span>
                 </div>
-
-                {# Wyjście z rozkładów BEZ opuszczania mapy - tylko tam, gdzie nic
-                   innego tego nie umie: telefon, widok mapy. Zakładka „Trasy"
-                   też zamyka ten tryb, ale przy okazji zabiera z mapy na listę,
-                   a tu patrzy się właśnie na mapę. W widoku listy przycisku nie
-                   ma (pod listą stoją zakładki), na szerokim ekranie też nie
-                   (jest ◷). #}
-                <button type="button" id="tt-close" class="icon-button tt-close"
-                        title="Zamknij rozkład" aria-label="Zamknij rozkład">&#10005;</button>
             </div>
         </div>
 
@@ -539,22 +559,64 @@
 </aside>
 
 {% if not data_error %}
-<nav id="view-tabs" aria-label="Widok">
-    <button class="tab active" data-view="map" aria-pressed="true">Mapa</button>
-    <button class="tab" data-view="list" aria-pressed="false">
-        Trasy
-        <span id="tab-count" class="tab-count" hidden>0</span>
+{#
+  Telefon: trzy stałe zakładki na dole - Podróż, Rozkłady i Więcej. Zawsze
+  widoczne, nie chowają się przy przewijaniu. Podróż i Rozkłady to dwa tryby
+  panelu (patrz static/timetable.js), Więcej - strona z tym, co na szerokim
+  ekranie stoi w pasku aplikacji. Każda zakładka pamięta, co pokazywała
+  (#view-tabs w app.js), więc wizyta w Rozkładach nie gubi wyniku Podróży.
+  Na szerokim ekranie zakładek nie ma (style.css). Ikony narysowane tutaj,
+  linią w kolorze napisu.
+#}
+<nav id="view-tabs" aria-label="Zakładki">
+    <button class="tab active" data-tab="trip" aria-pressed="true">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5"/></svg>
+        Podróż
     </button>
-    {#
-      Rozkłady to trzecia zakładka, a nie ikonka ◷ dostawiona z boku paska:
-      na telefonie pływające przyciski są schowane, więc to jedyne wejście
-      w drugi tryb panelu - a wejście wielkości ikonki wyglądało na ozdobnik
-      przy dwóch podpisanych zakładkach. Sama zakładka mówi też, dokąd się
-      idzie; ◷ mówiło tylko tyle, że coś przełącza.
-    #}
-    <button class="tab" data-view="timetable" aria-pressed="false"
-            title="Rozkłady jazdy — linie i przystanki">Rozkład</button>
+    <button class="tab" data-tab="tt" aria-pressed="false" title="Rozkłady jazdy — linie i przystanki">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        Rozkłady
+    </button>
+    <button class="tab" data-tab="more" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+        Więcej
+    </button>
 </nav>
+
+{#
+  Pigułka widoków (telefon): pojawia się dopiero, gdy zakładka ma wynik, i stoi
+  pionowo w prawym dolnym rogu, nad zakładkami. Napisy, nie ikony. Podróż:
+  Schemat · Mapa · Trasy, Rozkłady: Tekst · Mapa - który zestaw widać, mówi
+  klasa trybu na <body> (phone.css). Widok przełącza #view-tabs w app.js.
+#}
+<nav id="view-pill" class="view-pill" aria-label="Widok">
+    <button type="button" class="trip-only" data-view="scheme" aria-pressed="false">Schemat</button>
+    <button type="button" data-view="map" aria-pressed="true">Mapa</button>
+    <button type="button" data-view="list" aria-pressed="false">Trasy</button>
+</nav>
+
+{#
+  Zakładka Więcej (telefon): to, co na szerokim ekranie stoi w pasku aplikacji.
+  Wiersze klikają te same przyciski paska (data-click, phone.js), więc nie ma
+  drugiej kopii ich działania; Zainstaluj pokazuje się razem z ⤓ (pwa.js).
+#}
+<section id="more-page" class="more-page phone-only" aria-label="Więcej">
+    <div class="more-brand">
+        <img src="{{ url_for('static', filename='icons/logo-64.png') }}" alt="" width="40" height="40">
+        <div>
+            <b>Metal Planner</b>
+            {% if deployed %}
+            <small>{{ 'Deployed ' ~ deployed.day ~ deployed.strftime('.%m.%Y, %H:%M') }}</small>
+            {% endif %}
+        </div>
+    </div>
+    <button type="button" class="more-row" data-click="dev-toggle"><span class="more-icon" aria-hidden="true">⚙</span><span class="more-label">Ustawienia</span><small aria-hidden="true">›</small></button>
+    <button type="button" class="more-row" id="more-share"><span class="more-icon" aria-hidden="true">⤴</span><span class="more-label">Udostępnij aplikację</span><small aria-hidden="true">›</small></button>
+    <button type="button" class="more-row" id="more-install" data-click="install" hidden><span class="more-icon" aria-hidden="true">⤓</span><span class="more-label">Zainstaluj aplikację</span><small aria-hidden="true">›</small></button>
+    <button type="button" class="more-row" data-click="about-toggle"><span class="more-icon" aria-hidden="true">ℹ</span><span class="more-label">O aplikacji</span><small aria-hidden="true">›</small></button>
+</section>
 
 {#
   Wyłączenie dźwięku rury wymaga trzech potwierdzeń z rzędu (#447); jedno okno
@@ -762,7 +824,8 @@
     <label class="dev-check{{ dev('time-show-headline') }} set-row" {{ attrs('time-show-headline') }}>
             <input type="checkbox" id="time-show-headline" checked> {{ name('time-show-headline') }} {{ info('time-show-headline') }}
         </label>
-    {# Przycisk na mapie i wygląd na telefonie przyjdą osobno; na razie tylko tutaj. #}
+    {# Na szerokim ekranie: przełącznik panelu obok mapy (na telefonie schemat
+       jest stałym widokiem w pigułce #view-pill). #}
     <label class="dev-check{{ dev('scheme-on') }} set-row" {{ attrs('scheme-on') }}>
             <input type="checkbox" id="scheme-on"> {{ name('scheme-on') }} {{ info('scheme-on') }}
         </label>

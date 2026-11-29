@@ -235,17 +235,26 @@ function addRouteStops(trip, line, seen, mainDots) {
 
 // ------------------------------------------------------ przełącznik ----
 
-// Na telefonie tryb przełącza zakładka "Rozkład" (patrz #view-tabs), tu
+// Na telefonie tryb przełącza zakładka "Rozkłady" (patrz #view-tabs), tu
 // zostaje samo pływające ◷ z szerokiego ekranu.
 const modeButtons = [$('mode-toggle')].filter(Boolean);
 
 const active = () => document.body.classList.contains('mode-timetable');
 
+function notifyState(collapse = false) {
+    document.body.classList.toggle('has-tt-result', !!data);
+    B.syncTabs();
+    document.dispatchEvent(new CustomEvent('timetable:change', {
+        detail: {kind, data, time: timeInput.value, collapse},
+    }));
+}
+
 /** Wejście w rozkłady chowa wachlarz połączeń i odsłania panel (przy schowanym
     panelu przełącznik nie miałby czego pokazać); wyjście odtwarza dokładnie to,
     co wyszukiwarka miała na ekranie - z pamięci, bez zapytania. */
 function setMode(on) {
-    if (on === active()) return;
+    document.body.classList.remove('tab-more');
+    if (on === active()) { B.syncTabs(); return; }
     document.body.classList.toggle('mode-timetable', on);
     for (const button of modeButtons) {
         button.classList.toggle('active', on);
@@ -259,10 +268,10 @@ function setMode(on) {
         datePart.append(dateInput);
         document.body.classList.remove('panel-hidden');
         B.suspendPlanner();
-        // Godzina mogła się zmienić w Trasach, gdy rozkład stał schowany.
+        // Godzina mogła się zmienić w Podróży, gdy rozkład stał schowany.
         if (data && data.date !== currentDate()) load(kind);
-        else { render(); draw(true); }
-        queryInput.focus();
+        else { render(); draw(true); if (data) notifyState(false); }
+        if (!data && !phoneLayout.active()) queryInput.focus();
     } else {
         $('time-now').before(timeInput);
         $('day-panel').append(dateInput);
@@ -276,19 +285,12 @@ for (const button of modeButtons) {
     button.addEventListener('click', () => setMode(!active()));
 }
 
-// "Zamknij rozkład" z karty (telefon, widok mapy): wyjście z trybu BEZ zmiany
-// widoku - zostajemy na mapie, tyle że wraca na nią wachlarz połączeń.
-const closeButton = $('tt-close');
-if (closeButton) closeButton.addEventListener('click', () => setMode(false));
-
 // Klik w słupek na mapie: w tym trybie znaczy "pokaż rozkład tego przystanku".
 window.timetableMode = {
-    /** Wejście i wyjście dla paska zakładek - tam "Rozkład" stoi obok "Tras"
-        jako trzeci widok, a nie jako przełącznik czegoś już wybranego. */
+    /** Wejście i wyjście dla paska zakładek (#view-tabs w app.js). */
     setMode,
 
-    /** Czy w rozkładzie coś wybrano - pusty rozkład zakładka "Mapa" zamyka
-        od razu (patrz #view-tabs w app.js). */
+    /** Czy w rozkładzie coś wybrano - od tego zależy pigułka Tekst · Mapa. */
     hasContent() {
         return data !== null;
     },
@@ -420,6 +422,7 @@ function reset() {
     clearMap();
     dimBase(false);
     syncField();
+    notifyState(false);
 }
 
 function syncField() {
@@ -484,6 +487,7 @@ function load(forced) {
             clearMap();
             dimBase(false);
             fail(payload.error, payload.suggestions);
+            notifyState(false);
             return;
         }
         kind = wanted;
@@ -518,6 +522,7 @@ function load(forced) {
         B.setView('list');
         render();
         draw(true);
+        notifyState(true);
     }).catch(() => {
         if (mine === token) fail('Nie udało się połączyć z serwerem.');
     }).finally(() => {
@@ -548,6 +553,7 @@ function retime() {
     boardLimit = BOARD_PAGE;
     render();
     draw(false);
+    notifyState(false);
 }
 clearButton.addEventListener('click', () => {
     queryInput.value = '';

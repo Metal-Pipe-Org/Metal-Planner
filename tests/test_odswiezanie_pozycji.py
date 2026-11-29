@@ -181,7 +181,7 @@ def test_wlaczone_odswieza_od_razu_i_co_30_s_z_godzina_teraz(przegladarka, adres
     zapytania = []
     page.on("request", lambda r: zapytania.append(r.url) if "/api/flow" in r.url else None)
     _z_trasa_od_pozycji(page)
-    page.click('#view-tabs [data-view="list"]')
+    page.click('#view-pill [data-view="list"]')
     page.click(".journey")
     page.wait_for_selector(".journey.selected")
 

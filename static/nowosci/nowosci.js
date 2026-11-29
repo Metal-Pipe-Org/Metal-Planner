@@ -33,7 +33,7 @@ const ARROW_INSET = 18;
 // panel, `opener` - przycisk, którym otwiera go użytkownik.
 const PANELS = [
     {inside: '#dev-panel', opener: '#dev-toggle'},
-    {inside: '#timetable-card', opener: '#view-tabs [data-view="timetable"]'},
+    {inside: '#timetable-card', opener: '#view-tabs [data-tab="tt"]'},
 ];
 
 let seen, last, firstVisit;
