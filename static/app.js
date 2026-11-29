@@ -163,30 +163,117 @@ if (devPanel) {
 
 // „O aplikacji” pod ikoną (zgłoszenie #173).
 const aboutDialog = $('about');
-$('about-toggle').addEventListener('click', () => aboutDialog.showModal());
+const aboutReportBtn = $('about-report');
+const feedbackForm = $('feedback-form');
+const feedbackText = $('feedback-text');
+const feedbackIncludeSearch = $('feedback-include-search');
+const feedbackSubmit = $('feedback-submit');
+const feedbackCancel = $('feedback-cancel');
+const feedbackError = $('feedback-error');
+const feedbackThanks = $('feedback-thanks');
+
+$('about-toggle').addEventListener('click', () => {
+    // Po wysłaniu zgłoszenia kolejne otwarcie „O aplikacji” wraca do przycisku.
+    if (!feedbackThanks.hidden) {
+        feedbackThanks.hidden = true;
+        aboutReportBtn.hidden = false;
+    }
+    aboutDialog.showModal();
+});
 // Klik w przyciemnione tło obok karty zamyka ją jak ✕ - samo <dialog> umie
 // tylko Esc, a na telefonie Esc nie ma.
 aboutDialog.addEventListener('click', e => {
     if (e.target === aboutDialog) aboutDialog.close();
 });
-// Zgłoszenie od razu z wersją, urządzeniem i adresem: przy każdym błędzie
-// pierwsze pytanie brzmiało „na której wersji i na czym?”. Treść składana
-// w chwili kliknięcia, bo wersję service worker podaje dopiero po starcie.
-// Typu zgłoszenia celowo nie narzucamy - przycisk jest dla wszystkich, nie
-// tylko dla zespołu, więc nie wiadomo z góry, co to za zgłoszenie. Jedyne
-// automatyczne rozróżnienie to etykieta "external" (workflow issue-triage.yml,
-// po uprawnieniach autora, nie po treści zgłoszenia).
-$('about-report').addEventListener('click', e => {
+
+async function postJson(url, payload) {
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error || `serwer odpowiedział ${response.status}`);
+    return body;
+}
+
+// Formularz zgłaszania uwag bez konta na GitHubie (zgłoszenie #513):
+// zbiera podstawowe dane techniczne i wysyła je na /api/feedback.
+// Podpinane z bloku ustawień (SETTINGS żyje wewnątrz `if (startInput)`).
+let collectChangedSettings = () => ({});
+
+function syncFeedbackSubmit() {
+    feedbackSubmit.disabled = !feedbackText.value.trim();
+}
+
+aboutReportBtn.addEventListener('click', () => {
+    aboutReportBtn.hidden = true;
+    feedbackThanks.hidden = true;
+    feedbackError.hidden = true;
+    feedbackForm.hidden = false;
+    syncFeedbackSubmit();
+    feedbackText.focus();
+});
+
+feedbackCancel.addEventListener('click', () => {
+    feedbackForm.hidden = true;
+    feedbackError.hidden = true;
+    aboutReportBtn.hidden = false;
+});
+
+feedbackText.addEventListener('input', () => {
+    feedbackError.hidden = true;
+    syncFeedbackSubmit();
+});
+
+feedbackForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const text = feedbackText.value.trim();
+    if (!text) return;
+
+    feedbackSubmit.disabled = true;
+    feedbackSubmit.textContent = 'Wysyłanie…';
+    feedbackError.hidden = true;
+
     const version = $('sw-version') ? $('sw-version').textContent.trim() : '';
-    const body = [
-        '**Co się stało:**', '', '', '**Czego się spodziewałem:**', '', '',
-        '---',
-        `Wersja: ${version && version !== '—' ? version : 'nieznana'}`,
-        `Urządzenie: ${phoneLayout.active() ? 'telefon' : 'komputer'} (${navigator.userAgent})`,
-        `Adres: ${location.href}`,
-    ].join('\n');
-    e.currentTarget.href = 'https://github.com/Metal-Pipe-Org/Metal-Planner/issues/new?body='
-        + encodeURIComponent(body);
+    const payload = {
+        text,
+        version: version && version !== '—' ? version : 'nieznana',
+        device: phoneLayout.active() ? 'telefon' : 'komputer',
+        user_agent: navigator.userAgent,
+        screen: `${window.innerWidth}×${window.innerHeight}`,
+        changed_settings: collectChangedSettings(),
+    };
+    if (feedbackIncludeSearch.checked) payload.url = location.href;
+
+    try {
+        const created = await postJson('/api/feedback', payload);
+        feedbackForm.hidden = true;
+        feedbackText.value = '';
+        feedbackIncludeSearch.checked = true;
+        feedbackThanks.textContent = '';
+        feedbackThanks.append('Dziękujemy! ');
+        const label = `Zgłoszenie #${created.number}`;
+        if (typeof created.url === 'string' && created.url.startsWith('https://')) {
+            const link = document.createElement('a');
+            link.href = created.url;
+            link.target = '_blank';
+            link.rel = 'noopener';
+            link.textContent = label;
+            feedbackThanks.append(link);
+        } else {
+            feedbackThanks.append(label);
+        }
+        feedbackThanks.hidden = false;
+    } catch (err) {
+        feedbackError.textContent = err instanceof TypeError
+            ? 'Nie udało się wysłać zgłoszenia — sprawdź połączenie z internetem.'
+            : err.message;
+        feedbackError.hidden = false;
+    } finally {
+        feedbackSubmit.textContent = 'Wyślij';
+        syncFeedbackSubmit();
+    }
 });
 
 // Panel wyboru dnia
@@ -1876,6 +1963,17 @@ migrateLegacySettings();
 restoreSettings();
 
 const differsFromDefault = info => readControl(info.control) !== info.dflt;
+
+collectChangedSettings = () => {
+    const changed = {};
+    for (const info of SETTINGS.values()) {
+        if (info.expired || (info.devOnly && !devMode)) continue;
+        if (info.row.dataset.tuning && !TUNING[info.row.dataset.tuning]) continue;
+        if (!differsFromDefault(info)) continue;
+        changed[info.id] = readControl(info.control);
+    }
+    return changed;
+};
 
 const look = {
     minOpacity: 0.3,      // krycie najbledszego kawałka (w=0)
@@ -9226,17 +9324,6 @@ async function followSiechniceRebuild() {
     }
 }
 
-async function postDevJson(url, payload) {
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(payload),
-    });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.error || `serwer odpowiedział ${response.status}`);
-    return body;
-}
-
 async function setupSiechniceLock() {
     const person = $('siechnice-person');
     const send = $('siechnice-send');
@@ -9254,7 +9341,7 @@ async function setupSiechniceLock() {
     send.addEventListener('click', async () => {
         send.disabled = true;
         try {
-            await postDevJson('/api/dev/kod', {login: person.value});
+            await postJson('/api/dev/kod', {login: person.value});
             setAccessStatus(`Kod poszedł na Discorda do ${person.value}. Ważny 10 min.`, 'ok');
         } catch (e) {
             setAccessStatus(`Nie wysłano kodu: ${e.message}`, 'bad');
@@ -9263,7 +9350,7 @@ async function setupSiechniceLock() {
     });
     unlock.addEventListener('click', async () => {
         try {
-            const {token} = await postDevJson('/api/dev/odblokuj', {code: code.value.trim()});
+            const {token} = await postJson('/api/dev/odblokuj', {code: code.value.trim()});
             try { sessionStorage.setItem(SIECHNICE_TOKEN_KEY, token); } catch (e) { /* karta bez pamięci: zostanie zablokowana */ }
             code.value = '';
             setAccessStatus('');

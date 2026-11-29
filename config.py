@@ -107,3 +107,14 @@ def discord_ids():
     if not isinstance(ids, dict):
         return {}
     return {str(login): str(user_id) for login, user_id in ids.items()}
+
+
+def feedback_github_token():
+    """Token GitHuba do zakładania zgłoszeń z formularza (`FEEDBACK_GITHUB_TOKEN`)
+    albo None, jeśli nie ustawiono.
+
+    To sekret: pozwala tworzyć zgłoszenia w repozytorium. Bez niego endpoint
+    `/api/feedback` odpowiada 503.
+    """
+    return os.environ.get("FEEDBACK_GITHUB_TOKEN", "").strip() or None
+

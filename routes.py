@@ -13,6 +13,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 import bikes
 import config
 import devcode
+import feedback
 import gtfs
 import naming
 import onboard
@@ -556,6 +557,48 @@ def init_routes(app):
             # bez kolei. Brak parametru znaczy, że pociągi są, jak dotąd.
             trains=request.args.get("trains", "1") == "1",
         )
+
+    @app.route("/api/feedback", methods=["POST"])
+    def api_feedback():
+        """Zgłoszenie uwag z formularza w „O aplikacji” (patrz feedback.py).
+
+        Zakłada issue na GitHubie z etykietą `external`. Adres IP służy
+        wyłącznie do limitu zgłoszeń w pamięci procesu i nie trafia do zgłoszenia.
+        """
+        if not feedback.available():
+            return jsonify({"error": "Zgłaszanie uwag jest chwilowo niedostępne (brak konfiguracji na serwerze)."}), 503
+
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Nieprawidłowe dane zgłoszenia."}), 400
+
+        forwarded = request.headers.get("X-Forwarded-For", "")
+        client_ip = (
+            forwarded.split(",", 1)[0].strip()
+            or request.headers.get("X-Real-IP", "").strip()
+            or request.remote_addr
+            or "unknown"
+        )
+        try:
+            created = feedback.submit(
+                data.get("text"),
+                {
+                    "version": data.get("version"),
+                    "device": data.get("device"),
+                    "user_agent": data.get("user_agent"),
+                    "screen": data.get("screen"),
+                    "url": data.get("url"),
+                    "changed_settings": data.get("changed_settings"),
+                },
+                client_ip,
+            )
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+        except feedback.RateLimitExceeded:
+            return jsonify({"error": "Wysłano zbyt wiele zgłoszeń. Spróbuj ponownie za godzinę."}), 429
+        except OSError:
+            return jsonify({"error": "Nie udało się zapisać zgłoszenia na GitHubie. Spróbuj ponownie za chwilę."}), 502
+        return jsonify(created), 201
 
     @app.route("/api/dev/kod", methods=["GET", "POST"])
     def api_dev_kod():
