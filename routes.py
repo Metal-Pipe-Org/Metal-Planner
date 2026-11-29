@@ -572,13 +572,6 @@ def init_routes(app):
         if not isinstance(data, dict):
             return jsonify({"error": "Nieprawidłowe dane zgłoszenia."}), 400
 
-        forwarded = request.headers.get("X-Forwarded-For", "")
-        client_ip = (
-            forwarded.split(",", 1)[0].strip()
-            or request.headers.get("X-Real-IP", "").strip()
-            or request.remote_addr
-            or "unknown"
-        )
         try:
             created = feedback.submit(
                 data.get("text"),
@@ -590,7 +583,7 @@ def init_routes(app):
                     "url": data.get("url"),
                     "changed_settings": data.get("changed_settings"),
                 },
-                client_ip,
+                request.remote_addr,
             )
         except ValueError as e:
             return jsonify({"error": str(e)}), 400

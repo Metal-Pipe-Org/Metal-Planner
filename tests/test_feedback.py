@@ -163,6 +163,26 @@ def test_limit_zgloszen_z_jednego_ip(klient, github, monkeypatch):
     assert po_godzinie.status_code == 201
 
 
+def test_podrobiony_x_forwarded_for_nie_obchodzi_limitu(klient, github):
+    # Produkcja stoi za jednym nginxem (ProxyFix x_for=1), więc prawdziwy adres
+    # klienta to ostatni wpis X-Forwarded-For, a podrobione wpisy z przodu są ignorowane.
+    for i in range(feedback.RATE_LIMIT_MAX):
+        odp = klient.post(
+            "/api/feedback",
+            json={"text": f"Zgłoszenie {i}"},
+            headers={"X-Forwarded-For": f"198.51.100.{i + 1}, 203.0.113.50"},
+        )
+        assert odp.status_code == 201
+
+    zablokowane = klient.post(
+        "/api/feedback",
+        json={"text": "Szóste z innym podrobionym nagłówkiem"},
+        headers={"X-Forwarded-For": "198.51.100.99, 203.0.113.50"},
+    )
+    assert zablokowane.status_code == 429
+    assert len(github) == feedback.RATE_LIMIT_MAX
+
+
 def test_brak_tokena_odpowiada_503(klient, github, monkeypatch):
     monkeypatch.delenv("FEEDBACK_GITHUB_TOKEN", raising=False)
     odp = klient.post("/api/feedback", json={"text": "Uwaga"})

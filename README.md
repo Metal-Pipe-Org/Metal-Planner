@@ -129,7 +129,7 @@ albo z `data/.env` (zmienne ze środowiska przebijają plik). Najważniejsze:
 | `WRM_ENABLED` | `on` | rower miejski |
 | `TRAFICAR` | `1` | auta Traficara; `0` wyłącza |
 | `DEV_MODE` | wyłączony | `1` pokazuje sekcje DEV w ⚙ (w tym wgranie rozkładu Siechnic) i dokłada w „O aplikacji” linki zespołu, a pod nazwą datę deployu (lokalnie: startu serwera); lokalnie i na serwerze testowym |
-| `FEEDBACK_GITHUB_TOKEN` | brak | token GitHuba (uprawnienie `Issues: write`) do zakładania zgłoszeń z formularza „Zgłoś problem” w „O aplikacji”; bez niego formularz odpowiada 503 |
+| `FEEDBACK_GITHUB_TOKEN` | brak | klasyczny PAT (`public_repo`) konta bota do zakładania zgłoszeń z formularza „Zgłoś problem” w „O aplikacji” (konto ma być spoza zespołu, żeby etykietę `external` nadał automat); bez niego formularz odpowiada 503 |
 
 Pozostałe (rozkład PKP, procesy i wątki serwera, strefa czasowa) opisują
 komentarze w `docker-compose.yml`.

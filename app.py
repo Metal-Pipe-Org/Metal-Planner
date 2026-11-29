@@ -2,6 +2,7 @@ import mimetypes
 import os
 
 from flask import Flask
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 # Przed resztą importów aplikacji: data/.env ma być wczytany, zanim
 # którykolwiek moduł sięgnie po os.environ.
@@ -23,6 +24,11 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("audio/mp4", ".m4a")
 
 app = Flask(__name__)
+# Produkcja stoi za jednym nginxem (bez CDN), więc prawdziwy adres klienta to
+# ostatni wpis X-Forwarded-For dopisany przez proxy. ProxyFix(x_for=1) ustawia
+# request.remote_addr w jednym miejscu dla całej aplikacji - podrobione wpisy
+# doklejone przez klienta na początku nagłówka są ignorowane.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
 
 init_routes(app)
 # Endpoint MCP pod /mcp - te same dane co /api/*, dla Claude'a (mcp_server.py).

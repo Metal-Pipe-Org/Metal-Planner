@@ -107,14 +107,13 @@ def _record_hit(client_ip):
     """Sprawdza i zapisuje wywołanie w oknie czasowym dla danego IP."""
     now = time.monotonic()
     cutoff = now - RATE_LIMIT_WINDOW_SEC
-    key = client_ip or "unknown"
     with _lock:
-        recent = [t for t in _hits.get(key, ()) if t > cutoff]
+        recent = [t for t in _hits.get(client_ip, ()) if t > cutoff]
         if len(recent) >= RATE_LIMIT_MAX:
-            _hits[key] = recent
+            _hits[client_ip] = recent
             raise RateLimitExceeded()
         recent.append(now)
-        _hits[key] = recent
+        _hits[client_ip] = recent
 
 
 def _post_issue(title, body):
