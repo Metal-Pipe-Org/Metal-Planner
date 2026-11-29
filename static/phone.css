@@ -8,8 +8,9 @@
      a po wyszukaniu zwija się do jednej linijki z ⤴ i ⌄;
    - na mapie: moje miejsca przy lewej krawędzi (przed wyszukaniem) i jeden
      przycisk warstw z liczbą włączonych przy prawej;
-   - po wyszukaniu: pionowa pigułka widoków w prawym dolnym rogu (Schemat · Mapa · Trasy
-     w Podróży, Rozkład · Mapa w Rozkładach), a na mapie obok niej pasek najszybszej trasy;
+   - po wyszukaniu: pasek najszybszej trasy pod zwiniętą kartą na środku ekranu
+     oraz pionowa pigułka widoków w prawym dolnym rogu (Schemat · Mapa · Trasy
+     w Podróży, Rozkład · Mapa w Rozkładach);
    - na dole stałe zakładki: Podróż · Rozkłady · Więcej. */
 
 :root {
@@ -91,7 +92,6 @@ html, body {
     background: var(--surface);
     border-radius: 20px;
     box-shadow: var(--shadow);
-    transition: bottom 0.2s ease;
 }
 
 body.has-trip-result:not(.mode-timetable):not(.tab-more) #view-pill,
@@ -105,8 +105,7 @@ body.scheme-off.routes-off:not(.mode-timetable):not(.tab-more) #view-pill {
 }
 
 /* Na mapie pod pigułką bywa otwarta tablica odjazdów (#flow-panel) - pigułka
-   staje nad nią, żeby nie zasłaniać jej ani jej ✕. Pasek najszybszej trasy
-   (#time-headline) stoi obok pigułki i jej nie podnosi. */
+   staje nad nią, żeby nie zasłaniać jej ani jej ✕. */
 body.view-map #view-pill {
     bottom: calc(var(--tabs-h) + var(--dock-offset, 0px) + 12px);
 }
@@ -562,6 +561,7 @@ body.search-collapsed.here-start .locate-peek {
     height: 100%;
     display: flex;
     align-items: center;
+    gap: 6px;
     padding: 0;
     border: 0;
     background: none;
@@ -574,12 +574,39 @@ body.search-collapsed.here-start .locate-peek {
     -webkit-tap-highlight-color: transparent;
 }
 
-.search-summary-route,
+.search-summary-from,
+.search-summary-to,
 .tt-summary-main {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.search-summary-onboard {
+    flex: none;
+    white-space: nowrap;
+}
+
+.search-summary-onboard .badge { vertical-align: 1px; }
+
+.search-summary-from::before,
+.search-summary-to::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 5px;
+    vertical-align: 1px;
+}
+
+.search-summary-from::before { background: #43a047; }
+.search-summary-to::before { background: #e53935; }
+
+.search-summary-arrow {
+    flex: none;
+    color: var(--ink-faint);
 }
 
 .search-summary-time,
@@ -592,9 +619,8 @@ body.search-collapsed.here-start .locate-peek {
     font-variant-numeric: tabular-nums;
 }
 
+.search-summary-time { margin-left: auto; }
 .tt-summary-sub { margin-left: 4px; }
-
-.search-summary-route .badge { vertical-align: 1px; }
 
 .summary-icon {
     width: 34px;
@@ -624,8 +650,10 @@ body.mode-timetable .scheme-panel,
 body.tab-more .scheme-panel { display: none; }
 
 /* Schemat zajmuje cały obszar pod zwiniętą kartą aż do zakładek, bez ramki,
-   nagłówka i mapy w tle; pigułka widoków (z-index: 1100) zostaje na wierzchu. */
-body.view-scheme:not(.mode-timetable):not(.tab-more) .scheme-panel:not([hidden]) {
+   nagłówka i mapy w tle; pigułka widoków (z-index: 1100) zostaje na wierzchu.
+   Brak :not([hidden]) zatrzymuje tło schematu na ekranie także podczas
+   ponownego wyszukiwania, zanim nowy rysunek zdąży się pojawić. */
+body.view-scheme:not(.mode-timetable):not(.tab-more) .scheme-panel {
     position: fixed;
     top: 0;
     left: 0;
@@ -777,10 +805,18 @@ body.tab-more #map-dock,
 body.mode-timetable #map-dock,
 body.view-map:not(.search-collapsed) #map-dock { display: none; }
 
+/* Pasek najszybszej trasy stoi u góry pod zwiniętą kartą, wyśrodkowany
+   względem całej szerokości ekranu; zapas 62 px z obu stron omija przycisk
+   warstw po prawej (10 + 42 + 10 px) przy zachowaniu symetrii. */
 .time-headline {
-    position: static;
-    margin-right: var(--pill-space, 0px);
-    max-width: calc(100% - var(--pill-space, 0px));
+    position: fixed;
+    top: calc(var(--panel-bottom, 0px) + 8px);
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    transition: none;
+    margin: 0;
+    max-width: calc(100vw - 124px);
     gap: 6px;
     padding: 6px 10px;
     border-radius: var(--radius);

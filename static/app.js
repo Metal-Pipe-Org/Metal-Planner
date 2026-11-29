@@ -2567,8 +2567,8 @@ function placeTimeHeadline() {
     const el = $('time-headline');
     if (flowPanel) flowPanel.style.top = '';
     if (!el || el.hidden) return;
-    // Na telefonie pasek stoi w doku nad zakładkami - nie ma tam czego
-    // omijać i całe ustawianie oddaje się arkuszowi (patrz phone.css).
+    // Na telefonie pasek stoi u góry pod zwiniętą kartą (środek całej szerokości
+    // ekranu) i całe ustawianie oddaje się arkuszowi (patrz phone.css).
     if (phoneLayout.active()) {
         el.style.maxWidth = '';
         el.style.left = '';
@@ -5822,7 +5822,7 @@ function renderPlan(data, refit) {
 
 // ------------------------------------------- schemat obok mapy (#367) --
 //
-// Ta sama mapa zdjęta z geografii (za ustawieniem „Schemat”) - te
+// Ta sama mapa zdjęta z geografii (za ustawieniem „Schemat obok mapy”) - te
 // same kropki przesiadek, start na górze, cel na dole, jedna linia to jedna
 // jazda od wsiadania do wysiadania. Graf składa serwer (pole `scheme`, patrz
 // planner._scheme), bo tylko on wie, gdzie podróże z mapy wysiadają i dokąd
@@ -6849,7 +6849,7 @@ function clearSchemeHighlight() {
 }
 
 /** Schemat do panelu obok mapy (szeroki ekran) albo do widoku „Schemat"
-    w pigułce telefonu, gdy włączone ustawienie „Schemat" - inaczej schowany. */
+    w pigułce telefonu, gdy włączone ustawienie „Schemat obok mapy" - inaczej schowany. */
 function renderScheme(data) {
     lastSchemeData = data;
     const panel = $('scheme-panel');
@@ -9146,7 +9146,7 @@ function showRoutes(on) {
     $('via-open').closest('.set-row').hidden = !on;
     syncTabs();
 }
-// Schemat da się wyłączyć w całości (ustawienie „Schemat"): na komputerze
+// Schemat da się wyłączyć w całości (ustawienie „Schemat obok mapy"): na komputerze
 // znika panel obok mapy, na telefonie przycisk „Schemat" w pigułce (a gdy
 // wyłączone są też propozycje tras, znika cała pigułka). Działa od razu.
 function showScheme(on) {

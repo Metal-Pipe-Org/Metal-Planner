@@ -67,8 +67,8 @@ const phoneLayout = (() => {
 
     // Przycisk warstw i moje miejsca stoją tuż pod panelem, a pigułka widoków
     // w prawym dolnym rogu nad zakładkami (podnosi się tylko nad otwarte okienko
-    // tablicy #flow-panel; pasek najszybszej trasy #time-headline stoi obok niej,
-    // zostawiając na nią --pill-space). Z układu (offset*), nie z getBoundingClientRect:
+    // tablicy #flow-panel; pasek najszybszej trasy #time-headline stoi u góry
+    // pod zwiniętą kartą). Z układu (offset*), nie z getBoundingClientRect:
     // iOS po otwarciu klawiatury przesuwa widok i rect liczy od przesuniętego
     // brzegu, a po zamknięciu nikt już nie woła przeliczenia (#326).
     function placeLayers() {
@@ -76,23 +76,24 @@ const phoneLayout = (() => {
         document.documentElement.style.setProperty('--panel-bottom', panelBottom + 'px');
 
         const flowBox = flowPanel && !flowPanel.hidden ? flowPanel.getBoundingClientRect() : null;
-        const dockOffset = flowBox && flowBox.height ? Math.ceil(flowBox.height) + 8 : 0;
-        document.documentElement.style.setProperty('--dock-offset', dockOffset + 'px');
+        // W widoku listy albo schematu #map-dock ma display: none (height 0) —
+        // nie zerujemy wtedy --dock-offset, żeby po powrocie na mapę pigułka od
+        // pierwszej klatki stała nad otwartą tablicą #flow-panel.
+        if (document.body.classList.contains('view-map')) {
+            const dockOffset = flowBox && flowBox.height ? Math.ceil(flowBox.height) + 8 : 0;
+            document.documentElement.style.setProperty('--dock-offset', dockOffset + 'px');
+        }
 
         const pillHeight = viewPill && viewPill.offsetHeight ? viewPill.offsetHeight : 0;
         if (pillHeight) {
             document.documentElement.style.setProperty('--pill-h', pillHeight + 'px');
         }
-        const pillWidth = viewPill && viewPill.offsetWidth ? viewPill.offsetWidth : 0;
-        document.documentElement.style.setProperty('--pill-space', pillWidth ? (pillWidth + 12) + 'px' : '0px');
 
-        const dockBox = dock ? dock.getBoundingClientRect() : null;
         const pillTop = viewPill && viewPill.offsetHeight ? viewPill.offsetTop : Infinity;
         const flowTop = flowBox && flowBox.height ? flowBox.top : Infinity;
-        const dockTop = dockBox && dockBox.height ? dock.offsetTop : Infinity;
         const tabsTop = tabs && tabs.offsetHeight ? tabs.offsetTop : window.innerHeight;
         const rightFloor = Math.min(pillTop, flowTop, tabsTop);
-        const leftFloor = Math.min(dockTop, tabsTop);
+        const leftFloor = Math.min(flowTop, tabsTop);
 
         document.body.classList.remove('layers-off', 'places-off');
         if (layersMenu && rightFloor - panelBottom - 16 < layersMenu.offsetHeight) {
@@ -185,15 +186,20 @@ const phoneLayout = (() => {
         busy.className = 'spinner search-summary-busy';
         busy.setAttribute('aria-hidden', 'true');
 
+        const part = (cls, text) => {
+            const span = document.createElement('span');
+            span.className = cls;
+            span.textContent = text;
+            return span;
+        };
+
         // Zwija się przy pierwszym wyniku, nie przy samym kliknięciu
         // „Szukaj": przy błędzie formularz zostaje do poprawki.
         document.addEventListener('planner:found', event => {
-            const B = window.plannerBridge;
             const onboard = document.body.classList.contains('start-onboard');
             const endText = document.getElementById('end').value;
             const timeText = document.getElementById('time').value;
-            const route = document.createElement('span');
-            route.className = 'search-summary-route';
+            let fromEl;
             if (onboard) {
                 const num = document.getElementById('ob-line').value.trim();
                 const knownBadge = document.querySelector('#ob-summary .badge');
@@ -202,15 +208,22 @@ const phoneLayout = (() => {
                     badge.className = 'badge bus';
                     badge.textContent = num;
                 }
-                route.append('W ', badge, ' → ' + endText);
+                fromEl = document.createElement('span');
+                fromEl.className = 'search-summary-onboard';
+                fromEl.append('W ', badge);
             } else {
-                route.textContent = document.getElementById('start').value + ' → ' + endText;
+                fromEl = part('search-summary-from', document.getElementById('start').value);
             }
-            const time = document.createElement('span');
-            time.className = 'search-summary-time';
-            time.textContent = ', ' + (event.detail.arrive ? 'na ' : '') + timeText
-                + (event.detail.day ? ', ' + event.detail.day : '');
-            summary.replaceChildren(route, time, busy);
+            const time = part('search-summary-time',
+                (event.detail.arrive ? 'na ' : '') + timeText
+                + (event.detail.day ? ', ' + event.detail.day : ''));
+            summary.replaceChildren(
+                fromEl,
+                part('search-summary-arrow', '→'),
+                part('search-summary-to', endText),
+                time,
+                busy,
+            );
 
             if (card.contains(document.activeElement)) document.activeElement.blur();
             hasResult = true;
@@ -297,13 +310,16 @@ const phoneLayout = (() => {
         gdy akurat patrzymy na listę albo schemat, bo to ten kadr zobaczymy po
         przełączeniu pigułki. */
     function mapInsets() {
-        const activeCard = document.body.classList.contains('mode-timetable') ? ttCard : card;
-        const top = activeCard
-            ? Math.min(activeCard.getBoundingClientRect().bottom + 12, window.innerHeight * 0.35)
-            : 40;
-        const docked = document.body.classList.contains('mode-timetable')
+        const timetable = document.body.classList.contains('mode-timetable');
+        const activeCard = timetable ? ttCard : card;
+        const headline = !timetable ? document.getElementById('time-headline') : null;
+        const cardBottom = activeCard ? activeCard.getBoundingClientRect().bottom : 28;
+        const headlineBottom = headline && !headline.hidden ? headline.getBoundingClientRect().bottom : 0;
+        const top = Math.min(Math.max(cardBottom, headlineBottom) + 12, window.innerHeight * 0.35);
+        const docked = timetable
             ? 0
-            : Math.max(dock ? dock.getBoundingClientRect().height : 0, window.innerHeight * 0.22);
+            : Math.max(flowPanel && !flowPanel.hidden ? flowPanel.getBoundingClientRect().height : 0,
+                       window.innerHeight * 0.22);
         return {top, bottom: (tabs ? tabs.offsetHeight : 0) + 12 + docked};
     }
 
