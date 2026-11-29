@@ -562,8 +562,8 @@ def init_routes(app):
     def api_feedback():
         """Zgłoszenie uwag z formularza w „O aplikacji” (patrz feedback.py).
 
-        Zakłada issue na GitHubie z etykietą `external`. Adres IP służy
-        wyłącznie do limitu zgłoszeń w pamięci procesu i nie trafia do zgłoszenia.
+        Zakłada issue na GitHubie przez API. Adres IP służy wyłącznie do limitu
+        zgłoszeń w pamięci procesu i nie trafia do zgłoszenia.
         """
         if not feedback.available():
             return jsonify({"error": "Zgłaszanie uwag jest chwilowo niedostępne (brak konfiguracji na serwerze)."}), 503

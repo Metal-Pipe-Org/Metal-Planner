@@ -1,7 +1,8 @@
 """Zgłaszanie uwag z aplikacji bez konta na GitHubie (zgłoszenie #513).
 
 Formularz w „O aplikacji” wysyła tekst i podstawowe dane techniczne na serwer,
-który zakłada zgłoszenie w repozytorium przez API GitHuba z etykietą `external`.
+który zakłada zgłoszenie w repozytorium przez API GitHuba (etykietę `external`
+nadaje automat z .github/workflows/issue-triage.yml, bo konto bota jest spoza zespołu).
 
 Limit zgłoszeń z jednego adresu IP żyje wyłącznie w pamięci procesu (tak jak
 stan kodów w devcode.py; gunicorn.conf.py trzyma jednego workera). Adres IP
@@ -116,12 +117,11 @@ def _record_hit(client_ip):
         _hits[key] = recent
 
 
-def _post_issue(title, body, labels):
+def _post_issue(title, body):
     token = config.feedback_github_token()
     payload = json.dumps({
         "title": title,
         "body": body,
-        "labels": list(labels),
     }).encode("utf-8")
     request = urllib.request.Request(
         GITHUB_ISSUES_URL,
@@ -155,4 +155,4 @@ def submit(text, meta, client_ip):
     _record_hit(client_ip)
     title = build_title(cleaned)
     body = build_body(cleaned, meta)
-    return _post_issue(title, body, ["external"])
+    return _post_issue(title, body)

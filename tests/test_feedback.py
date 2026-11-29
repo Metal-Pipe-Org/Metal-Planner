@@ -17,8 +17,8 @@ def github(monkeypatch):
     monkeypatch.setattr(feedback, "_hits", {})
     wyslane = []
 
-    def atrapa(title, body, labels):
-        wyslane.append({"title": title, "body": body, "labels": list(labels)})
+    def atrapa(title, body):
+        wyslane.append({"title": title, "body": body})
         numer = 100 + len(wyslane)
         return {
             "number": numer,
@@ -35,7 +35,7 @@ def klient():
     return aplikacja.app.test_client()
 
 
-def test_poprawne_zgloszenie_wysyla_tytul_opis_w_details_i_etykiete_external(klient, github):
+def test_poprawne_zgloszenie_wysyla_tytul_i_opis_w_details(klient, github):
     odp = klient.post("/api/feedback", json={
         "text": "Tramwaj 17 znika z mapy\nDruga linia opisu.",
         "version": "abc1234",
@@ -54,7 +54,6 @@ def test_poprawne_zgloszenie_wysyla_tytul_opis_w_details_i_etykiete_external(kli
     assert len(github) == 1
     issue = github[0]
     assert issue["title"] == "User Feedback: Tramwaj 17 znika z mapy"
-    assert issue["labels"] == ["external"]
     assert issue["body"].startswith("Tramwaj 17 znika z mapy\nDruga linia opisu.")
     assert "<details>\n<summary>Dane zgłoszenia</summary>" in issue["body"]
     assert "</details>" in issue["body"]
@@ -174,7 +173,7 @@ def test_brak_tokena_odpowiada_503(klient, github, monkeypatch):
 
 
 def test_blad_githuba_odpowiada_502(klient, github, monkeypatch):
-    def pada(title, body, labels):
+    def pada(title, body):
         raise OSError("brak połączenia")
 
     monkeypatch.setattr(feedback, "_post_issue", pada)
@@ -207,7 +206,7 @@ def test_post_issue_buduje_poprawne_zadanie_do_api_githuba(monkeypatch):
         }).encode("utf-8"))
 
     monkeypatch.setattr(feedback.urllib.request, "urlopen", atrapa_urlopen)
-    wynik = feedback._post_issue("User Feedback: Test", "Treść", ["external"])
+    wynik = feedback._post_issue("User Feedback: Test", "Treść")
 
     assert wynik == {
         "number": 555,
@@ -220,6 +219,5 @@ def test_post_issue_buduje_poprawne_zadanie_do_api_githuba(monkeypatch):
     assert przechwycone["body"] == {
         "title": "User Feedback: Test",
         "body": "Treść",
-        "labels": ["external"],
     }
     assert przechwycone["timeout"] == feedback.HTTP_TIMEOUT_SEC

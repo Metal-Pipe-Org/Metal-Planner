@@ -1,10 +1,11 @@
 name: "Zgłoszenia: z przycisku i z zewnątrz"
 
-# Zgłoszenie otwarte na GitHubie przez kogoś spoza zespołu dostaje etykietę
-# "external". Autor bez prawa zapisu nie może jej zdjąć — etykiety i typy
-# zmienia tylko zespół. Formularz „Zgłoś problem” w aplikacji zakłada zgłoszenie
-# przez API GitHuba i sam nadaje mu etykietę "external" (bez typu Bug — formularz
-# jest dla wszystkich i nie wiadomo, co zgłaszający ma na myśli).
+# Zgłoszenie od kogoś spoza zespołu dostaje etykietę "external" — dotyczy to
+# zarówno issues otwartych bezpośrednio na GitHubie, jak i zgłoszeń z formularza
+# „Zgłoś problem” w aplikacji (konto bota zakładające je przez API jest spoza
+# zespołu, więc serwer nie ustawia etykiety sam). Autor bez prawa zapisu nie może
+# jej zdjąć — etykiety i typy zmienia tylko zespół. Typu Bug nie nadajemy:
+# formularz jest dla wszystkich i nie wiadomo, co zgłaszający ma na myśli.
 #
 # „Spoza zespołu” rozstrzyga pytanie o uprawnienia wprost, nie
 # `author_association`: przy prywatnym członkostwie w organizacji kłamie
