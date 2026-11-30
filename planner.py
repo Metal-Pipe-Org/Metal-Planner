@@ -1816,13 +1816,14 @@ def _moves_map(day, source_stops, target_set, query_sec, best_arr, gain_sec,
     _fill_variants(day, near, ride_metres, pick, precise=True)
     for cls in near:
         cls["kept"] = [(nums, rides) for nums, (_, rides) in cls["variants"].items()]
-    insts = moves.instances_of(day, near, query_sec, back)
+    seated_at = (seated, next(iter(source_stops))) if seated is not None else None
+    insts = moves.instances_of(day, near, query_sec, back, seated=seated_at)
     origin_sec = {stop: 0 for stop in source_stops}
     origin_sec.update({stop: sec for stop, (_, sec)
                        in _origin_walk(day, source_stops).items()})
     chosen, hidden, has_safe, anchor = moves.choose(day, insts, query_sec, best_arr,
                                                     gain_sec, wider, prefer, origin_sec,
-                                                    exact, back)
+                                                    exact, back, seated=seated_at)
     if not chosen:
         return None
     # Wszystko, co jest do złapania, jest na styk: bez szerszego okna nie ma

@@ -301,6 +301,10 @@ def _linie_na_mapie(wynik):
     return {s["num"] for s in wynik["segments"]}
 
 
+def _linie_na_schemacie(wynik):
+    return {l["num"] for e in wynik["scheme"]["edges"] for l in e["lines"]}
+
+
 def test_przesiadka_na_starcie_z_pokladu_wymaga_zapasu(install_day):
     """Z pokładu na przystanek się PRZYJEŻDŻA, więc tramwaj, który rusza pół
     minuty po naszym autobusie, jest przesiadką bez zapasu - mapa go nie
@@ -346,6 +350,55 @@ def test_przesiadka_ktora_sie_oplaca_dalej_wygrywa(install_day):
     wynik = _plan(install_day)
 
     assert wynik["journeys"][0]["legs"][0]["num"] == "7"
+
+
+def test_pien_i_odgalezienie_na_mapie_i_schemacie(install_day):
+    """Szybszy tramwaj z najbliższego przystanku nie wyrzuca z mapy pojazdu,
+    w którym pasażer siedzi - oba są na mapie i dokładnie tak samo na
+    schemacie."""
+    wynik = _plan(install_day)
+
+    assert _linie_na_mapie(wynik) == {"146", "7"}
+    assert _linie_na_schemacie(wynik) == {"146", "7"}
+
+
+def test_pien_konczy_sie_na_najdalszej_wysiadce(install_day):
+    """Gdy pojazd po ostatniej sensownej przesiadce oddala się od celu, mapa
+    i schemat rysują go tylko do tego przystanku wysiadania."""
+    install_day(make_day([
+        {"trip_id": "nasz", "label": "Autobus 146", "headsign": "DALEKO",
+         "stops": [("POCZATEK", 0, 0), ("WSIADAM", 600, 600),
+                   ("SRODEK", 1200, 1200), ("DALEKO", 1800, 1800)]},
+        {"trip_id": "dalej", "label": "Tramwaj 10", "headsign": "CEL",
+         "stops": [("SRODEK", 1320, 1320), ("CEL", 1800, 1800)]},
+    ]))
+
+    wynik = flow.plan_flow("", "CEL", NA_CZAS, in_vehicle=_w_pojezdzie())
+
+    assert _linie_na_mapie(wynik) == {"146", "10"}
+    assert _linie_na_schemacie(wynik) == {"146", "10"}
+    przystanki_146 = [p for s in wynik["segments"] if s["num"] == "146"
+                      for p in s["stops_n"]]
+    assert "SRODEK" in przystanki_146
+    assert "DALEKO" not in przystanki_146
+
+
+def test_czekanie_na_przesiadke_z_pokladu_nie_jest_dlugim_marszem(install_day):
+    """Gdy pojazd oddala się od celu i trzeba wysiąść od razu, a na następny
+    kurs czeka się ponad kwadrans, to czekanie na przystanku - nie marsz -
+    więc przesiadka normalnie pojawia się na mapie."""
+    install_day(make_day([
+        {"trip_id": "nasz", "label": "Autobus 146", "headsign": "DALEKO",
+         "stops": [("POCZATEK", 0, 0), ("WSIADAM", 600, 600),
+                   ("DALEKO", 1800, 1800)]},
+        {"trip_id": "pozny", "label": "Tramwaj 7", "headsign": "CEL",
+         "stops": [("WSIADAM", 1560, 1560), ("CEL", 2100, 2100)]},
+    ]))
+
+    wynik = flow.plan_flow("", "CEL", NA_CZAS, in_vehicle=_w_pojezdzie())
+
+    assert _linie_na_mapie(wynik) == {"7"}
+    assert _linie_na_schemacie(wynik) == {"7"}
 
 
 def test_indeksy_dnia_z_przesunietym_kursem_zgadzaja_sie_z_tablica():
