@@ -1,15 +1,15 @@
 """Start podróży z POKŁADU pojazdu - „jestem w 146, następny przystanek WSIADAM".
 
 Pasażer w autobusie nie stoi w żadnym miejscu, więc nie ma czego wpisać
-w „skąd". Cały tryb sprowadza się do jednego zdania (patrz onboard.py):
-podróż zaczyna się na NASTĘPNYM przystanku, w chwili, gdy pojazd z niego
-rusza - a wtedy „zostaję w środku" jest dla skanu zwykłym wsiadaniem w ten
-sam kurs, bez czekania.
+w „skąd". Pojazd, w którym siedzi, jest pniem mapy i schematu od najbliższego
+przystanku dalej, a z jego przystanków wyrastają odgałęzienia (przesiadka,
+dojście, rower, auto) na tych samych zasadach co po ruchu przy zwykłym
+wyszukiwaniu.
 
-Tu pilnujemy trzech rzeczy: że rozpoznany zostaje właściwy kurs, że
-wyszukiwanie faktycznie rusza spod tego przystanku i o tej sekundzie, i że
-każda propozycja mówi, GDZIE WYSIĄŚĆ - bo to jedyna rzecz, którą pasażer
-w pojeździe musi zrobić, a o którą zwykła lista tras nigdy nie pytała.
+Tu pilnujemy, że rozpoznany zostaje właściwy kurs (także w trybie względnym
+i na pętli), że pień rysuje się do najdalszej wysiadki i zgadza ze schematem,
+że przesiadka na najbliższym przystanku liczy się jako przesiadka z zapasem
+i karą, i że każda propozycja mówi, GDZIE WYSIĄŚĆ.
 """
 
 import datetime
@@ -386,7 +386,8 @@ def test_pien_konczy_sie_na_najdalszej_wysiadce(install_day):
 def test_czekanie_na_przesiadke_z_pokladu_nie_jest_dlugim_marszem(install_day):
     """Gdy pojazd oddala się od celu i trzeba wysiąść od razu, a na następny
     kurs czeka się ponad kwadrans, to czekanie na przystanku - nie marsz -
-    więc przesiadka normalnie pojawia się na mapie."""
+    więc przesiadka normalnie pojawia się na mapie, a sam pojazd dalej nie
+    jest rysowany."""
     install_day(make_day([
         {"trip_id": "nasz", "label": "Autobus 146", "headsign": "DALEKO",
          "stops": [("POCZATEK", 0, 0), ("WSIADAM", 600, 600),
@@ -399,6 +400,48 @@ def test_czekanie_na_przesiadke_z_pokladu_nie_jest_dlugim_marszem(install_day):
 
     assert _linie_na_mapie(wynik) == {"7"}
     assert _linie_na_schemacie(wynik) == {"7"}
+
+
+def test_przesiadka_w_przeciwna_strone_nie_cofa_o_przystanek(install_day):
+    """Gdy pojazd jedzie w przeciwną stronę i przesiadka w tramwaj powrotny
+    jest możliwa już na najbliższym przystanku, mapa nie jedzie przystanku
+    pod prąd, żeby wrócić przez ten sam punkt."""
+    install_day(make_day([
+        {"trip_id": "nasz", "label": "Autobus 146", "headsign": "DALEKO",
+         "stops": [("POCZATEK", 0, 0), ("WSIADAM", 600, 600),
+                   ("ZA_ROGIEM", 720, 720), ("DALEKO", 1800, 1800)]},
+        {"trip_id": "powrot", "label": "Tramwaj 2", "headsign": "CEL",
+         "stops": [("ZA_ROGIEM", 840, 840), ("WSIADAM", 960, 960),
+                   ("CEL", 1800, 1800)]},
+    ]))
+
+    wynik = flow.plan_flow("", "CEL", NA_CZAS, in_vehicle=_w_pojezdzie())
+
+    assert _linie_na_mapie(wynik) == {"2"}
+    assert _linie_na_schemacie(wynik) == {"2"}
+
+
+def test_tryb_wzgledny_przesuwa_tylko_kurs_pasazera(install_day):
+    """Spóźniony pojazd pasażera jedzie od teraz z zachowaniem odstępów między
+    przystankami, a inne kursy zostają przy swoich rozkładowych godzinach."""
+    install_day(make_day([
+        {"trip_id": "nasz", "label": "Autobus 146", "headsign": "DALEKO",
+         "stops": [("POCZATEK", 0, 0), ("WSIADAM", 600, 600),
+                   ("SRODEK", 1200, 1200), ("DALEKO", 1800, 1800)]},
+        # Rozkładowo 146 jest na SRODEK o 00:20, ale przy 5 min spóźnienia
+        # dojeżdża o 00:25 - więc ucieka mu tramwaj z 00:22, a łapie ten z 00:27.
+        {"trip_id": "uciekajacy", "label": "Tramwaj 7", "headsign": "CEL",
+         "stops": [("SRODEK", 1320, 1320), ("CEL", 1620, 1620)]},
+        {"trip_id": "zlapany", "label": "Tramwaj 10", "headsign": "CEL",
+         "stops": [("SRODEK", 1620, 1620), ("CEL", 1920, 1920)]},
+    ]))
+
+    wynik = flow.plan_flow("", "CEL", WHEN.replace(minute=15),
+                           in_vehicle=_w_pojezdzie())
+
+    assert _linie_na_mapie(wynik) == {"146", "10"}
+    assert _linie_na_schemacie(wynik) == {"146", "10"}
+    assert wynik["best_arrival"] == "00:32"
 
 
 def test_indeksy_dnia_z_przesunietym_kursem_zgadzaja_sie_z_tablica():
