@@ -6,24 +6,26 @@ name: "Zgłoszenia: przypomnienie i zamykanie po ciszy"
 # się je odnaleźć, a otwiera się je jednym kliknięciem.
 #
 # Aktywność to coś, co znaczy, że ktoś się tematem zajmuje: założenie
-# zgłoszenia, wpis człowieka, PR, który na nie wskazuje, PR podpięty
-# ręcznie i ponowne otwarcie przez człowieka. To ostatnie musi być
-# na liście — inaczej zgłoszenie otwarte bez komentarza po naszym zamknięciu
-# miałoby stare przypomnienie nowsze od ostatniej aktywności i następny bieg
-# zamknąłby je z powrotem.
+# zgłoszenia, wpis człowieka, PR podpięty do zgłoszenia (zamykający je albo
+# podpięty ręcznie — samo wspomnienie w innym PR-ze nie liczy się jako
+# aktywność, #485), nadanie etykiety "merged - is it ok?" (#485) i ponowne
+# otwarcie przez człowieka. To ostatnie musi być na liście — inaczej zgłoszenie
+# otwarte bez komentarza po naszym zamknięciu miałoby stare przypomnienie
+# nowsze od ostatniej aktywności i następny bieg zamknąłby je z powrotem.
 # Celowo nie bierzemy `updated_at`: przesuwa go każda zmiana etykiety,
 # przypisania czy komentarz bota, więc ręczna etykieta odkładałaby zamknięcie
 # w nieskończoność. Ręczne „zamykamy?" od kogoś z zespołu liczy się jako wpis
 # i daje autorowi pełne 14 dni od nowa.
 #
 # Nie ruszamy:
-#  • zgłoszeń z etykietą "external blocked", zablokowanych przez inne,
-#    wciąż otwarte zgłoszenie (GitHubowe „Blocked by") ani przypiętych do
-#    otwartego kamienia milowego, czyli sprintu (#473) — czekają na coś poza
-#    nimi albo mają zaplanowaną pracę, więc cisza jest tam spodziewana; jeśli
-#    mają "stale", zdejmujemy ją. Po zamknięciu sprintu wracają pod zwykłą
-#    zasadę, a licznik liczy od ostatniej aktywności: samo przypięcie do
-#    sprintu aktywnością nie jest,
+#  • zgłoszeń z etykietą "external blocked", z etykietą "PR in progress"
+#    (#485), zablokowanych przez inne, wciąż otwarte zgłoszenie (GitHubowe
+#    „Blocked by") ani przypiętych do otwartego kamienia milowego, czyli
+#    sprintu (#473) — czekają na coś poza nimi, mają otwarty PR albo
+#    zaplanowaną pracę, więc cisza jest tam spodziewana; jeśli mają "stale",
+#    zdejmujemy ją. Po zdjęciu "PR in progress" albo zamknięciu sprintu wracają
+#    pod zwykłą zasadę, a licznik liczy od ostatniej aktywności: samo przypięcie
+#    do sprintu ani etykieta "PR in progress" aktywnością nie są,
 #  • rodziców z otwartymi pod-zgłoszeniami — praca toczy się w dzieciach,
 #    a do rodzica nikt nie pisze. Gdy ostatnie dziecko się zamknie, rodzic
 #    wraca pod zwykłą zasadę od razu: jeśli sam milczy od 14 dni, dostaje
@@ -80,13 +82,14 @@ jobs:
           gh label create "$LABEL_STALE" --repo "$REPO" --color EDEDED \
             --description "Cisza w zgłoszeniu — przypomnienie wysłane albo zamknięte po ciszy" || true
 
-          # Zablokowane ("external blocked" albo GitHubowe „Blocked by") i ze
-          # sprintem (otwarty kamień milowy) nie dostają przypomnień, a "stale"
-          # im zdejmujemy: ma sens tylko tam, gdzie cisza jest niespodziewana.
+          # Zablokowane ("external blocked" albo GitHubowe „Blocked by"),
+          # z otwartym PR-em ("PR in progress") i ze sprintem (otwarty kamień
+          # milowy) nie dostają przypomnień, a "stale" im zdejmujemy: ma sens
+          # tylko tam, gdzie cisza jest niespodziewana.
           gh api --paginate "repos/$REPO/issues?state=open&per_page=100" \
             --jq '.[]
                   | select(.pull_request | not)
-                  | (any(.labels[]; .name == "external blocked")
+                  | (any(.labels[]; .name == "external blocked" or .name == "PR in progress")
                      or (.issue_dependencies_summary.blocked_by // 0) > 0
                      or .milestone.state == "open") as $blocked
                   | "\(.number) \(.sub_issues_summary.total // 0) \($blocked) \(any(.labels[]; .name == "stale"))"' \
@@ -99,7 +102,7 @@ jobs:
             if [ "$blocked" = true ]; then
               if [ "$labeled" = true ]; then
                 remove_stale "$n"
-                echo "#$n: zablokowane albo w sprincie — zdjęto \"$LABEL_STALE\"" | tee -a "$GITHUB_STEP_SUMMARY"
+                echo "#$n: zablokowane, z PR-em albo w sprincie — zdjęto \"$LABEL_STALE\"" | tee -a "$GITHUB_STEP_SUMMARY"
               fi
               continue
             fi

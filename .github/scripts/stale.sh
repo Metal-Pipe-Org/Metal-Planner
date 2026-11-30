@@ -16,21 +16,23 @@ MARKER_REVIEW="<!-- stale-review-ping -->"
 # dniach ciszy i codzienne pingi recenzentów (uzasadnienie w stale-prs.yml).
 # Etykiety: LABEL_PR_AUTHOR i LABEL_PR_HUMAN z config.sh.
 #
-# Kamień milowy (sprint) w stanie open chroni zgłoszenie i PR przed ciszą tak
-# samo jak "external blocked": `.milestone.state == "open"` w odpowiedzi API.
-# Praca w sprincie jest zaplanowana, więc cisza jest tam spodziewana. Samo
-# przypięcie do sprintu nie jest aktywnością (zdarzenie `milestoned` nie
-# jest na liście niżej): po zamknięciu sprintu licznik liczy od ostatniej
-# prawdziwej aktywności, jak dotąd.
+# Kamień milowy (sprint) w stanie open i etykieta "PR in progress" (na
+# zgłoszeniu) chronią przed ciszą tak samo jak "external blocked": dopóki są,
+# licznik jest wstrzymany (nie ma przypomnień ani zamknięcia, a "stale" znika).
+# Samo przypięcie do sprintu ani nadanie/zdjęcie "PR in progress" nie są
+# aktywnością: po ich zdjęciu/zamknięciu licznik liczy od ostatniej prawdziwej
+# aktywności (#473, #485).
 
 # Ostatnia aktywność (sekundy od epoki) — wspólna definicja dla
-# `stale_action` i `quiet_days`. Aktywność to założenie, wpis człowieka, PR,
-# który wskazuje, PR podpięty ręcznie i ponowne otwarcie przez człowieka
-# (uzasadnienie w stale-issues.yml). W PR-ze dochodzi to, co znaczy, że PR
-# żyje: recenzja i komentarz w kodzie człowieka, commit (data commitera — oś
-# czasu nie zapisuje samego pushu), force push, „Ready for review” i prośba
-# o recenzję od człowieka. W zgłoszeniach tych zdarzeń nie ma, więc dla nich
-# nic się nie zmienia.
+# `stale_action` i `quiet_days`. Aktywność to założenie, wpis człowieka, PR
+# podpięty do zgłoszenia (`connected` — przez słowo zamykające albo ręcznie;
+# samo wspomnienie `cross-referenced` z innego PR-a nie jest aktywnością, #485),
+# nadanie etykiety "merged - is it ok?" (także przez bota z issue-labels.yml,
+# #485) i ponowne otwarcie przez człowieka (uzasadnienie w stale-issues.yml).
+# W PR-ze dochodzi to, co znaczy, że PR żyje: recenzja i komentarz w kodzie
+# człowieka, commit (data commitera — oś czasu nie zapisuje samego pushu),
+# force push, „Ready for review” i prośba o recenzję od człowieka.
+# W zgłoszeniach tych zdarzeń nie ma, więc dla nich nic się nie zmienia.
 STALE_JQ='
   def ts: fromdateiso8601;
   def last_active($issue; $events):
@@ -38,8 +40,8 @@ STALE_JQ='
     + [$events[]
        | select(
            (.event == "commented" and .user.type != "Bot")
-           or (.event == "cross-referenced" and .source.issue.pull_request != null)
            or .event == "connected"
+           or (.event == "labeled" and .label.name == "merged - is it ok?")
            or (.event == "reopened" and .actor.type != "Bot")
            or (.event == "reviewed" and .user.type != "Bot")
            or .event == "committed"
@@ -65,6 +67,10 @@ STALE_JQ='
 # `created_at` i `labels`, a oba API je mają. Oś czasu jest wspólna
 # (`issues/N/timeline`). Wypisuje jedno z: ping / close / unlabel / none.
 #
+# Zgłoszenie z etykietą "PR in progress" ma wstrzymany licznik (#485): nigdy
+# nie dostaje przypomnienia ani zamknięcia, a jeśli ma "stale", zwraca
+# "unlabel".
+#
 # "unlabel" także wtedy, gdy etykietę nadał bot, a nie ma po niej przypomnienia
 # do autora (ZNACZNIK): to etykieta ze spóźnionej recenzji, a PR wrócił do
 # autora. Nie może zacząć odliczać zamknięcia, bo tego nie zrobił autor.
@@ -82,7 +88,9 @@ stale_action() {
       | (any($issue.labels[]; .name == $label)) as $labeled
       | (([$events[] | select(.event == "labeled" and .label.name == $label)]
           | last | .actor.type // "") == "Bot") as $bot_labeled
-      | if $ping != null and $ping > $active then
+      | if $issue.pull_request == null and any($issue.labels[]; .name == "PR in progress") then
+          (if $labeled then "unlabel" else "none" end)
+        elif $ping != null and $ping > $active then
           (if now - $ping >= $grace * 86400 then "close" else "none" end)
         elif now - $active >= $quiet * 86400 then "ping"
         elif $labeled and ($ping != null or $bot_labeled) then "unlabel"
