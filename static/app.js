@@ -5254,6 +5254,7 @@ const OB_LINE_LIMIT = 8;
 
 let onboardOn = false;
 let obDirections = [];     // kierunki wczytanej linii (patrz /api/onboard)
+let obLoadedKey = '';      // wczytana trójka linia/rodzaj/data - change po Enter/kliknięciu nie resetuje wyboru
 let obToken = 0;           // odsiewa odpowiedzi na nieaktualną już linię
 // Czy komplet ma być zwinięty do jednej linijki. Chęć, nie stan: zwija się
 // tylko wtedy, gdy wybór jest KOMPLETNY (patrz syncOnboardView), więc zmiana
@@ -5432,6 +5433,7 @@ function setStartMode(vehicle, focus = true) {
     updatePointMarker('start', null);
     restyle(previous);
     showLocateMsg('');
+    if (vehicle) hideRecallOffer();
     hideObWarn();
     saveUiState({startOnboard: vehicle});
     // Kursor w polu linii tylko wtedy, gdy ktoś sam kliknął przełącznik.
@@ -5445,24 +5447,32 @@ function setStartMode(vehicle, focus = true) {
     zwykle dotyczy dziś, ale nie musi - pole daty stoi tuż obok. */
 function loadDirections() {
     const num = obLineInput.value.trim();
+    const mode = num ? obLineMode(num) : '';
+    const date = $('date').value;
+    const key = num ? `${num}\0${mode}\0${date}` : '';
+    if (key && key === obLoadedKey) return;
+    obLoadedKey = key;
     obDirections = [];
     fillDirections();
     if (!num) { obNote(''); return; }
 
     const mine = ++obToken;
     obNote('Szukam kierunków…');
-    fetch('/api/onboard?' + new URLSearchParams({
-        num, mode: obLineMode(num), date: $('date').value,
-    }))
+    fetch('/api/onboard?' + new URLSearchParams({num, mode, date}))
         .then(r => r.json())
         .then(data => {
             if (mine !== obToken) return;
-            if (data.error) { obNote(data.error); return; }
+            if (data.error) { obLoadedKey = ''; obNote(data.error); return; }
             obDirections = data.directions || [];
             fillDirections();
             obNote(obDirections.length ? '' : (data.note || 'Ta linia dziś nie kursuje.'));
         })
-        .catch(() => { if (mine === obToken) obNote('Nie udało się pobrać kierunków.'); });
+        .catch(() => {
+            if (mine === obToken) {
+                obLoadedKey = '';
+                obNote('Nie udało się pobrać kierunków.');
+            }
+        });
 }
 
 /** Lista kierunków, a po niej lista przystanków - w tej kolejności, bo
@@ -7035,10 +7045,11 @@ function layoutLayers(scheme, boxes, strands, walkPairs, seed = 0) {
             });
         }
     }
-    // Start i cel stoją na środku reszty rysunku.
+    // Start i cel stoją na środku reszty rysunku (bez węzłów pośrednich - na środku siebie).
     const inner = [...cx].filter(([item]) => item.id !== startId && item.id !== endId);
-    const lo = Math.min(...inner.map(([item, x]) => x - item.w / 2));
-    const hi = Math.max(...inner.map(([item, x]) => x + item.w / 2));
+    const span = inner.length ? inner : [...cx];
+    const lo = Math.min(...span.map(([item, x]) => x - item.w / 2));
+    const hi = Math.max(...span.map(([item, x]) => x + item.w / 2));
     cx.set(items.get(startId), (lo + hi) / 2);
     cx.set(items.get(endId), (lo + hi) / 2);
     const ROW = SCHEME_BOX_H + 100;
@@ -8033,7 +8044,7 @@ attachAutocomplete(startInput, () => {
     onEnter: () => (startInput.value.trim() && !endInput.value.trim() ? focusEnd() : search())});
 attachAutocomplete(endInput, () => {
     if (isPoint(sel.end)) { sel.end = null; updatePointMarker('end', null); }
-    if (startInput.value) search();
+    if (onboardOn ? onboardReady() : startInput.value) search();
     else if (!onboardOn) startFromHere();
 }, {suggest: suggestRecentFirst('end'),
     onEnter: () => (endInput.value.trim() && !startInput.value.trim() && !onboardOn
