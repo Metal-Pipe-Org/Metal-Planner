@@ -705,6 +705,40 @@ body.start-mode-off .start-mode { display: none; }
     letter-spacing: 0.01em;
 }
 
+/* Nowy wybór pojazdu jednym polem (#477): pole wyszukiwania + lista pod nim,
+   wszystko w panelu bez wyskakującego okna. */
+.onboard-search {
+    margin-bottom: 10px;
+}
+
+.onboard-search[hidden] { display: none; }
+
+.ob-search-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 3px;
+}
+
+.ob-search-head .ob-field-label { margin-bottom: 0; }
+
+.ob-mode-switch {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-faint);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.ob-mode-switch:hover { color: var(--accent); }
+
+.onboard-search input,
 .onboard-fields input,
 .onboard-fields select {
     width: 100%;
@@ -717,6 +751,7 @@ body.start-mode-off .start-mode { display: none; }
     color: var(--ink);
 }
 
+.onboard-search input:focus,
 .onboard-fields input:focus,
 .onboard-fields select:focus {
     outline: none;
@@ -728,6 +763,75 @@ body.start-mode-off .start-mode { display: none; }
 .onboard-fields select:disabled {
     color: var(--ink-faint);
     opacity: 1;                      /* Safari inaczej wyszarza całe pole */
+}
+
+.onboard-search .onboard-msg {
+    margin-top: 6px;
+}
+
+.ob-results {
+    max-height: 246px;
+    margin: 6px 0 0;
+    padding: 4px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    list-style: none;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+
+.ob-results[hidden] { display: none; }
+
+.ob-result {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    font: inherit;
+    font-size: 13px;
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+}
+
+.ob-result:hover,
+.ob-result.active {
+    background: var(--surface-alt);
+}
+
+.ob-result-body {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ob-result-stop {
+    color: var(--ink-soft);
+}
+
+/* Opcje fikcyjne (#477 pkt 8): wyszarzone na końcu listy, gdy prawdziwych
+   trafnych pojazdów w pobliżu jest mało. */
+.ob-result-fictional {
+    opacity: 0.62;
+    color: var(--ink-soft);
+}
+
+.ob-result-fictional:hover,
+.ob-result-fictional.active {
+    opacity: 0.85;
+}
+
+.ob-result-fictional-sep {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px dashed var(--line);
 }
 
 /* Zwinięty komplet: jedna linijka zamiast trzech pól. Wygląda jak pole

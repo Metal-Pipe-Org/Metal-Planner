@@ -1550,8 +1550,10 @@ function watchPosition() {
     if (positionSource.watching) return;
     positionSource.watching = true;
     const watchId = navigator.geolocation.watchPosition(position => {
+        const hadPos = !!positionSource.last;
         positionSource.last = position;
         showYouAreHere(position);
+        if (!hadPos && typeof refreshOnboardSearch === 'function') refreshOnboardSearch();
         for (const {onPosition, timer} of positionSource.waiting.splice(0)) {
             clearTimeout(timer);
             onPosition(position);
@@ -5235,6 +5237,12 @@ resultsBox.addEventListener('mouseleave', clearPreview);
 // Kierunek i przystanek to LISTY, nie pola tekstowe: ich treść jest skończona
 // i znana (rozkład tej linii), a wpisywanie nazwy przystanku w trzęsącym się
 // autobusie to proszenie się o literówkę.
+const obSearch = $('onboard-search');
+const obQueryInput = $('ob-query');
+const obResultsList = $('ob-results');
+const obSearchHint = $('ob-search-hint');
+const obModeManualButton = $('ob-mode-manual');
+const obModeSearchButton = $('ob-mode-search');
 const obFields = $('onboard-fields');
 const obLineInput = $('ob-line');
 const obDirSelect = $('ob-dir');
@@ -5253,6 +5261,15 @@ const LINE_MODE_OF = new Map(LINE_ENTRIES.map(line => [line.num, line.mode]));
 const OB_LINE_LIMIT = 8;
 
 let onboardOn = false;
+// Nowy wybór jednym polem jest domyślny (#477); stary formularz trzech pól
+// zostaje pod przełącznikiem „Wybierz ręcznie” na czas wdrożenia.
+let obManual = false;
+let obPickedVehicle = null; // {num, mode, headsign, stop, stop_name} z nowego wyboru
+let obSearchResults = [];
+let obSearchActive = -1;
+let obSearchToken = 0;
+let obSearchTimer = null;
+
 let obDirections = [];     // kierunki wczytanej linii (patrz /api/onboard)
 let obToken = 0;           // odsiewa odpowiedzi na nieaktualną już linię
 // Czy komplet ma być zwinięty do jednej linijki. Chęć, nie stan: zwija się
@@ -5272,11 +5289,13 @@ const obTrainCache = new Map();
     rozstrzyga kierunek tylko wtedy, gdy linia mija go raz; na pętli i na
     trasie zawrotnej mija go w obie strony. */
 function onboardPick() {
+    if (!obManual) return obPickedVehicle;
     const num = obLineInput.value.trim();
     const kierunek = obDirection();
     const stop = obStopSelect.value;
     if (!num || !kierunek || !stop) return null;
-    return {num, mode: obLineMode(num), headsign: kierunek.headsign, stop};
+    const stopName = obStopSelect.options[obStopSelect.selectedIndex]?.text || '';
+    return {num, mode: obLineMode(num), headsign: kierunek.headsign, stop, stop_name: stopName};
 }
 
 // Numer pociągu tak, jak się go wpisuje: sam („60221") albo z przewoźnikiem
@@ -5333,25 +5352,29 @@ const onboardReady = () => onboardOn && !!onboardPick();
 const obDirection = () =>
     obDirSelect.value === '' ? null : obDirections[Number(obDirSelect.value)] || null;
 
-/** Zwinięty komplet albo trzy pola - jedno z dwóch, nigdy oba naraz.
+/** Zwinięty komplet albo pole wyboru (nowe lub ręczne) - jedno naraz.
 
     Zwijamy WYŁĄCZNIE kompletny wybór: niepełny trzeba dokończyć, więc pola
-    muszą być widoczne, choćby ktoś wcześniej zwinął poprzedni. Dzięki temu
-    nie ma stanu "zwinięte, ale nie wiadomo co" - zmiana linii, wyczyszczenie
-    pola albo pusty kierunek rozwijają kartę same. */
+    muszą być widoczne, choćby ktoś wcześniej zwinął poprzedni. */
 function syncOnboardView() {
     const kurs = onboardPick();
     const zwiniete = obCollapsed && !!kurs;
-    obFields.hidden = !onboardOn || zwiniete;
+    if (obSearch) obSearch.hidden = !onboardOn || obManual || zwiniete;
+    obFields.hidden = !onboardOn || !obManual || zwiniete;
     obSummary.hidden = !onboardOn || !zwiniete;
+    obSummary.setAttribute('aria-controls', obManual ? 'onboard-fields' : 'onboard-search');
     obSummary.setAttribute('aria-expanded', String(!zwiniete));
-    // Zwinięcie zabiera kursor z pola linii i zamyka jego podpowiedzi - razem
-    // z kursorem znika klawiatura telefonu, a lista schowana OTWARTA wróciłaby
-    // taka po rozwinięciu i zasłoniła kierunek z przystankiem.
-    if (zwiniete) { obLineInput.blur(); if (obLineAuto) obLineAuto.close(); }
-    if (!kurs) return;
-    const kierunek = obDirection();
-    const przystanek = obStopSelect.options[obStopSelect.selectedIndex].text;
+    if (zwiniete) {
+        obLineInput.blur();
+        if (obQueryInput) obQueryInput.blur();
+        if (obLineAuto) obLineAuto.close();
+    }
+    if (!kurs) {
+        delete obSummary.dataset.num;
+        return;
+    }
+    const przystanek = kurs.stop_name || '';
+    obSummary.dataset.num = kurs.num;
     obSummary.innerHTML =
         `<span class="badge ${escClass(kurs.mode || 'other')}"${lineStyle(kurs.mode || 'other', kurs.num)}>${esc(kurs.num)}</span>`
         // Przystanek PRZED kierunkiem, choć wybiera się go później: z tej
@@ -5361,16 +5384,126 @@ function syncOnboardView() {
         // niego zwinięta linijka to trzy nazwy bez podpisów.
         + `<span class="ac-pin" aria-hidden="true"></span>`
         + `<span class="ob-summary-text"><b>${esc(przystanek)}</b>`
-        + ` · w stronę ${esc(kierunek.headsign)}</span>`
+        + ` · w stronę ${esc(kurs.headsign)}</span>`
         + `<span class="ob-summary-edit" aria-hidden="true">zmień</span>`;
     obSummary.setAttribute('aria-label',
         `Jadę linią ${kurs.num}, najbliższy przystanek ${przystanek}, `
-        + `w stronę ${kierunek.headsign} — zmień`);
+        + `w stronę ${kurs.headsign} — zmień`);
 }
 
 function obNote(text) {
     obMsg.textContent = text || '';
     obMsg.hidden = !text;
+}
+
+function obSearchNote(text) {
+    if (!obSearchHint) return;
+    obSearchHint.textContent = text || '';
+    obSearchHint.hidden = !text;
+}
+
+function paintObSearchActive() {
+    if (!obResultsList) return;
+    const buttons = obResultsList.querySelectorAll('.ob-result');
+    buttons.forEach((btn, i) => {
+        const on = i === obSearchActive;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-selected', String(on));
+        if (on) btn.scrollIntoView({block: 'nearest'});
+    });
+}
+
+function selectOnboardVehicle(item) {
+    if (!item) return;
+    obPickedVehicle = {
+        num: item.num,
+        mode: item.mode,
+        headsign: item.headsign,
+        stop: item.stop,
+        stop_name: item.stop_name,
+    };
+    obCollapsed = true;
+    hideObWarn();
+    syncOnboardView();
+    if (onboardReady() && endInput.value) search();
+    else if (!endInput.value) endInput.focus();
+}
+
+function renderObSearchResults(items, query, hasGeo) {
+    obSearchResults = items;
+    obSearchActive = -1;
+    if (!obResultsList) return;
+    if (!items.length) {
+        obResultsList.innerHTML = '';
+        obResultsList.hidden = true;
+        if (!query && !hasGeo) {
+            obSearchNote('Wpisz linię, kierunek lub przystanek, np. 16 Biskupin');
+        } else if (!query && hasGeo) {
+            obSearchNote('Brak pojazdów w pobliżu — wpisz linię lub kierunek.');
+        } else {
+            obSearchNote('Brak pasujących pojazdów teraz — sprawdź wpis albo wybierz ręcznie.');
+        }
+        return;
+    }
+    obSearchNote('');
+    let seenFictional = false;
+    obResultsList.innerHTML = items.map((v, i) => {
+        const isFirstFic = v.fictional && !seenFictional && i > 0;
+        if (v.fictional) seenFictional = true;
+        const liClass = isFirstFic ? ' class="ob-result-fictional-sep"' : '';
+        const btnClass = v.fictional ? 'ob-result ob-result-fictional' : 'ob-result';
+        const stopPart = v.fictional
+            ? `· ${esc(v.stop_name)}`
+            : `· zaraz ${esc(v.stop_name)}`;
+        const title = v.fictional
+            ? 'Brak kursu w pobliżu — policz tak, jakby pojazd był tu teraz'
+            : '';
+        return `<li${liClass} role="presentation">`
+            + `<button type="button" class="${btnClass}" role="option" aria-selected="false"`
+            + ` data-idx="${i}"${title ? ` title="${escAttr(title)}"` : ''}>`
+            + `<span class="badge ${escClass(v.mode || 'other')}"${lineStyle(v.mode || 'other', v.num)}>${esc(v.num)}</span>`
+            + `<span class="ob-result-body">→ ${esc(v.headsign)} `
+            + `<span class="ob-result-stop">${stopPart}</span></span>`
+            + `</button></li>`;
+    }).join('');
+    obResultsList.hidden = false;
+}
+
+function fetchOnboardVehicles() {
+    if (!obQueryInput || !onboardOn || obManual) return;
+    const query = obQueryInput.value.trim();
+    const pos = positionSource.last ? positionSource.last.coords : null;
+    if (!query && !pos) {
+        ++obSearchToken;
+        renderObSearchResults([], '', false);
+        return;
+    }
+    const mine = ++obSearchToken;
+    const params = new URLSearchParams({q: query, trains: trainsOn ? '1' : '0'});
+    if (pos) {
+        params.set('lat', pos.latitude.toFixed(6));
+        params.set('lon', pos.longitude.toFixed(6));
+    }
+    if (!obSearchResults.length) obSearchNote('Szukam pojazdów…');
+    fetch('/api/onboard/search?' + params)
+        .then(r => r.json())
+        .then(data => {
+            if (mine !== obSearchToken) return;
+            if (data.error) {
+                obResultsList.innerHTML = '';
+                obResultsList.hidden = true;
+                obSearchNote(data.error);
+                return;
+            }
+            renderObSearchResults(data.vehicles || [], query, !!pos);
+        })
+        .catch(() => {
+            if (mine === obSearchToken) obSearchNote('Nie udało się pobrać listy pojazdów.');
+        });
+}
+
+function refreshOnboardSearch() {
+    if (onboardOn && !obManual && !obCollapsed) fetchOnboardVehicles();
 }
 
 // Tryb względny (#231, patrz onboard.find_ride): rozpoznany kurs jest według
@@ -5434,10 +5567,11 @@ function setStartMode(vehicle, focus = true) {
     showLocateMsg('');
     hideObWarn();
     saveUiState({startOnboard: vehicle});
-    // Kursor w polu linii tylko wtedy, gdy ktoś sam kliknął przełącznik.
+    if (vehicle && !obManual && !obCollapsed) fetchOnboardVehicles();
+    // Kursor w polu tylko wtedy, gdy ktoś sam kliknął przełącznik.
     // Przy wracaniu do zapamiętanego trybu (odświeżenie strony) klawiatura
     // telefonu wyskakiwałaby nad mapę, o nic nie zapytana.
-    if (vehicle && focus) obLineInput.focus();
+    if (vehicle && focus) (obManual ? obLineInput : obQueryInput).focus();
 }
 
 /** Kierunki wpisanej linii (/api/onboard). Data z formularza jedzie razem
@@ -5492,6 +5626,46 @@ if (obLineInput) {
     modePlaceButton.addEventListener('click', () => setStartMode(false));
     modeVehicleButton.addEventListener('click', () => setStartMode(true));
 
+    if (obQueryInput) {
+        obQueryInput.addEventListener('input', () => {
+            clearTimeout(obSearchTimer);
+            obSearchTimer = setTimeout(fetchOnboardVehicles, 150);
+        });
+        obQueryInput.addEventListener('keydown', e => {
+            if (!obSearchResults.length) return;
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                obSearchActive = (obSearchActive + 1) % obSearchResults.length;
+                paintObSearchActive();
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                obSearchActive = obSearchActive <= 0 ? obSearchResults.length - 1 : obSearchActive - 1;
+                paintObSearchActive();
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                selectOnboardVehicle(obSearchResults[obSearchActive >= 0 ? obSearchActive : 0]);
+            }
+        });
+        obResultsList.addEventListener('click', e => {
+            const btn = e.target.closest('.ob-result');
+            if (!btn) return;
+            selectOnboardVehicle(obSearchResults[Number(btn.dataset.idx)]);
+        });
+        obModeManualButton.addEventListener('click', () => {
+            obManual = true;
+            obCollapsed = false;
+            syncOnboardView();
+            obLineInput.focus();
+        });
+        obModeSearchButton.addEventListener('click', () => {
+            obManual = false;
+            obCollapsed = false;
+            syncOnboardView();
+            fetchOnboardVehicles();
+            obQueryInput.focus();
+        });
+    }
+
     // Podpowiedzi numerów linii - plakietka w kolorze pojazdu, tak samo jak
     // w trybie rozkładów (patrz timetable.js): numer JEST plakietką, więc
     // trafienia w nim nie podświetlamy.
@@ -5531,12 +5705,15 @@ if (obLineInput) {
         if (onboardReady() && endInput.value) search();
     });
 
-    // Rozwinięcie bez ustawiania kursora: klikający „zmień" najczęściej
-    // poprawia PRZYSTANEK, a kursor w polu linii otwiera nad listami
-    // podpowiedzi i zasłania dokładnie to, po co się tu przyszło.
+    // Rozwinięcie: w trybie ręcznym bez ustawiania kursora (klikający „zmień"
+    // najczęściej poprawia przystanek), w nowym polu odświeżamy listę i dajemy kursor.
     obSummary.addEventListener('click', () => {
         obCollapsed = false;
         syncOnboardView();
+        if (!obManual && obQueryInput) {
+            fetchOnboardVehicles();
+            obQueryInput.focus();
+        }
     });
 
     $('ob-warn-close').addEventListener('click', hideObWarn);
@@ -5581,7 +5758,7 @@ const WALK_PACES = ['wolno', 'zwykle', 'szybko'];
 const WALK_PACE_LABELS = ['wolne', 'zwykłe', 'szybkie'];
 
 function queryParams() {
-    if (!timeChosen) setTimeNow();
+    if (!timeChosen || onboardOn) setTimeNow();
     const params = new URLSearchParams({
         time: $('time').value,
         date: $('date').value,
@@ -10423,8 +10600,9 @@ window.plannerBridge = {
 // X w polach tekstowych (#508): czyści pole jak ręczne skasowanie (zdarzenie input) i zostawia w nim kursor.
 // Widoczność robi CSS przez :placeholder-shown, więc działa też przy wartościach ustawionych z kodu.
 document.addEventListener('DOMContentLoaded', () => {
-    for (const id of ['start', 'end', 'place-where', 'ob-line']) {
+    for (const id of ['start', 'end', 'place-where', 'ob-line', 'ob-query']) {
         const input = document.getElementById(id);
+        if (!input) continue;
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'field-clear';
