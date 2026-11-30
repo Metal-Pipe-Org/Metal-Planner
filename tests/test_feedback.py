@@ -3,12 +3,14 @@
 Wywołania API GitHuba są podmienione atrapą — żaden test nie łączy się z siecią.
 """
 
+from datetime import date
 import io
 import json
 
 import pytest
 
 import feedback
+import gtfs
 
 
 @pytest.fixture
@@ -77,7 +79,14 @@ def test_dluga_pierwsza_linia_ucina_tytul_z_wielokropkiem(klient, github):
     assert len(tytul) == len("User Feedback: ") + feedback.TITLE_TEXT_MAX + 1
 
 
-def test_odznaczony_checkbox_nie_wstawia_adresu_wyszukiwania(klient, github):
+def test_odznaczony_checkbox_nie_wstawia_danych_wyszukiwania_ani_gtfs(klient, github, monkeypatch, tmp_path):
+    # Nawet gdy serwer ma paczkę GTFS, przy odznaczonym ptaszku nie trafia ona do zgłoszenia.
+    baza = tmp_path / "gtfs.sqlite"
+    baza.write_bytes(b"")
+    monkeypatch.setattr(gtfs, "DB_PATH", baza)
+    monkeypatch.setattr(gtfs, "first_service_date", lambda: date(2026, 10, 18))
+    monkeypatch.setattr(gtfs, "last_service_date", lambda: date(2026, 11, 8))
+
     odp = klient.post("/api/feedback", json={
         "text": "Nie działa przycisk szukaj",
         "version": "abc1234",
@@ -89,9 +98,337 @@ def test_odznaczony_checkbox_nie_wstawia_adresu_wyszukiwania(klient, github):
 
     assert odp.status_code == 201
     body = github[0]["body"]
-    assert "**Adres:**" not in body
-    assert "from=" not in body
+    for zakazane in (
+        "**Adres:**", "**Skąd:**", "**Dokąd:**", "**Czas:**",
+        "**Filtry:**", "**Widok:**", "**Paczka GTFS:**",
+        "Pokazane propozycje połączeń", "from=",
+    ):
+        assert zakazane not in body
     assert "**Zmienione ustawienia:** brak" in body
+    assert body.count("<details>") == 1
+
+
+@pytest.mark.parametrize("time_mode,arrive_by,oczekiwane", [
+    ("now", False, "2026-10-21 08:15 (odjazd, teraz)"),
+    ("manual", False, "2026-10-21 08:15 (odjazd, wybrane ręcznie)"),
+    ("manual", True, "2026-10-21 08:15 (przyjazd na, wybrane ręcznie)"),
+])
+def test_wyszukiwanie_zawsze_niesie_date_godzine_i_tryb_czasu(klient, github, time_mode, arrive_by, oczekiwane):
+    url = "https://metal.sze.one/?from=Katedra&to=Wojszyce"
+    odp = klient.post("/api/feedback", json={
+        "text": "Sprawdzenie czasu",
+        "url": url,
+        "search": {
+            "from": "Katedra",
+            "to": "Wojszyce",
+            "date": "2026-10-21",
+            "time": "08:15",
+            "time_mode": time_mode,
+            "arrive_by": arrive_by,
+        },
+    })
+
+    assert odp.status_code == 201
+    body = github[0]["body"]
+    # Link zostaje dokładnie taki, jaki przyszedł z przeglądarki.
+    assert f"- **Adres:** {url}\n" in body
+    assert f"- **Czas:** {oczekiwane}" in body
+
+
+@pytest.mark.parametrize("lat,lon,oczekiwany_lat,oczekiwany_lon", [
+    (51.1078852, 17.0385376, "51.108", "17.039"),
+    (51.0691001, 17.0512499, "51.069", "17.051"),
+])
+def test_pozycja_z_gps_zawsze_zaokraglona_do_trzech_miejsc(klient, github, lat, lon, oczekiwany_lat, oczekiwany_lon):
+    odp = klient.post("/api/feedback", json={
+        "text": "Start z mojej lokalizacji",
+        "url": "https://metal.sze.one/?from=gps&to=Wojszyce",
+        "search": {
+            "from": {"gps": True, "lat": lat, "lon": lon},
+            "to": {"lat": 51.06912, "lon": 17.05123},
+            "date": "2026-10-21",
+            "time": "09:00",
+            "time_mode": "now",
+            "arrive_by": False,
+        },
+    })
+
+    assert odp.status_code == 201
+    body = github[0]["body"]
+    assert f"**Skąd:** {oczekiwany_lat}, {oczekiwany_lon} (przybliżona pozycja z ◎)" in body
+    assert f"{lat}" not in body
+    assert f"{lon}" not in body
+    assert "**Dokąd:** punkt na mapie (51.06912, 17.05123)" in body
+    assert "**Adres:** https://metal.sze.one/?from=gps&to=Wojszyce" in body
+
+
+def test_tryb_jestem_w_pojezdzie_filtry_gtfs_i_widok(klient, github, monkeypatch, tmp_path):
+    baza = tmp_path / "gtfs.sqlite"
+    baza.write_bytes(b"")
+    monkeypatch.setattr(gtfs, "DB_PATH", baza)
+    monkeypatch.setattr(gtfs, "first_service_date", lambda: date(2026, 10, 18))
+    monkeypatch.setattr(gtfs, "last_service_date", lambda: date(2026, 11, 8))
+
+    odp = klient.post("/api/feedback", json={
+        "text": "Zła przesiadka z 145",
+        "url": "https://metal.sze.one/",
+        "search": {
+            "onboard": {
+                "line": "145",
+                "mode": "bus",
+                "headsign": "SĘPOLNO",
+                "stop_name": "Sucha",
+                "slack_min": 5,
+                "matched_at": "14:22",
+            },
+            "to": "Katedra",
+            "date": "2026-10-21",
+            "time": "14:20",
+            "time_mode": "now",
+            "arrive_by": False,
+            "filters": {
+                "bike_regular": True,
+                "bike_electric": False,
+                "traficar": False,
+                "car_vans": False,
+                "trains": True,
+                "routes": True,
+                "arrive_by": False,
+                "walking": True,
+            },
+            "view": {
+                "screen": "journey_detail",
+                "journey_index": 2,
+                "journey_summary": "14:22 – 14:40 (18 min)",
+            },
+        },
+    })
+
+    assert odp.status_code == 201
+    body = github[0]["body"]
+    assert "**Jestem w pojeździe:** linia 145 (autobus), kierunek SĘPOLNO, przystanek Sucha (rozpoznany kurs: 14:22), zapas 5 min" in body
+    assert "**Skąd:**" not in body
+    assert "**Dokąd:** Katedra" in body
+    assert "**Filtry:** rowery zwykłe: tak, rowery elektryczne: nie, Traficar: nie (dostawczaki: nie), pociągi: tak, propozycje tras: tak, przyjazd na: nie, chodzenie pieszo: tak" in body
+    assert "**Widok:** szczegóły propozycji #2 (14:22 – 14:40 (18 min))" in body
+    assert "**Paczka GTFS:** 2026-10-18 – 2026-11-08 (zaktualizowano " in body
+
+
+@pytest.mark.parametrize("view,oczekiwany_fragment", [
+    (
+        {"screen": "search"},
+        "**Widok:** wyszukiwanie",
+    ),
+    (
+        {
+            "screen": "timetable",
+            "timetable": {"kind": "line", "line": "17", "mode": "tram", "variant": "SĘPOLNO"},
+        },
+        "**Widok:** rozkład linii 17 (tramwaj), kierunek SĘPOLNO",
+    ),
+    (
+        {
+            "screen": "timetable",
+            "timetable": {
+                "kind": "stop",
+                "stop": "Katedra",
+                "point": "pl. Grunwaldzki · Galeria",
+                "board_mode": "full",
+                "lines": ["17", "145"],
+                "open_departure": "17 → SĘPOLNO (08:05)",
+            },
+        },
+        "**Widok:** rozkład przystanku Katedra (słupek: pl. Grunwaldzki · Galeria; tryb: pełny rozkład; wybrane linie: 17, 145; rozwinięty kurs: 17 → SĘPOLNO (08:05))",
+    ),
+])
+def test_widok_aplikacji_opisywany_w_danych_zgloszenia(klient, github, view, oczekiwany_fragment):
+    odp = klient.post("/api/feedback", json={
+        "text": "Uwaga do widoku",
+        "search": {"view": view, "date": "2026-10-21", "time": "08:00", "time_mode": "now"},
+    })
+
+    assert odp.status_code == 201
+    assert oczekiwany_fragment in github[0]["body"]
+
+
+def test_propozycje_polaczen_w_osobnym_bloku_details_z_odcinkami_i_opoznieniami(klient, github):
+    odp = klient.post("/api/feedback", json={
+        "text": "Dziwna kolejność tras",
+        "url": "https://metal.sze.one/?from=Katedra&to=Wojszyce",
+        "search": {"from": "Katedra", "to": "Wojszyce", "date": "2026-10-21", "time": "08:00", "time_mode": "now"},
+        "journeys": [
+            {
+                "departure": "08:05",
+                "arrival": "08:28",
+                "duration_min": 23,
+                "transfers": 1,
+                "traficar": False,
+                "selected": True,
+                "legs": [
+                    {
+                        "kind": "ride",
+                        "mode": "tram",
+                        "line": "17",
+                        "headsign": "SĘPOLNO",
+                        "from": "Katedra",
+                        "to": "pl. Grunwaldzki",
+                        "from_time": "08:05",
+                        "to_time": "08:11",
+                        "minutes": 6,
+                    },
+                    {
+                        "kind": "walk",
+                        "from": "pl. Grunwaldzki",
+                        "to": "pl. Grunwaldzki",
+                        "minutes": 2,
+                    },
+                    {
+                        "kind": "ride",
+                        "mode": "train",
+                        "line": "KD 60221",
+                        "headsign": "JELCZ-LASKOWICE",
+                        "from": "Wrocław Mikołajów",
+                        "to": "Wrocław Wojszyce",
+                        "from_time": "08:15",
+                        "to_time": "08:28",
+                        "minutes": 13,
+                        "dep_delay": 4,
+                        "arr_delay": 0,
+                    },
+                ],
+            },
+            {
+                "departure": "08:10",
+                "arrival": "08:30",
+                "duration_min": 20,
+                "transfers": 0,
+                "traficar": True,
+                "selected": False,
+                "legs": [
+                    {
+                        "kind": "bike",
+                        "from": "Stacja Katedra",
+                        "to": "Stacja Sucha",
+                        "from_time": "08:10",
+                        "to_time": "08:18",
+                        "minutes": 8,
+                    },
+                    {
+                        "kind": "drive",
+                        "model": "Renault Clio",
+                        "from": "ul. Sucha",
+                        "to": "Wojszyce",
+                        "from_time": "08:20",
+                        "to_time": "08:30",
+                        "minutes": 10,
+                    },
+                ],
+            },
+        ],
+    })
+
+    assert odp.status_code == 201
+    body = github[0]["body"]
+    assert body.count("<details>") == 2
+    assert body.count("</details>") == 2
+    assert "<summary>Dane zgłoszenia</summary>" in body
+    assert "<summary>Pokazane propozycje połączeń (2)</summary>" in body
+    # Pierwszy blok kończy się przed drugim.
+    assert body.index("</details>") < body.index("<summary>Pokazane propozycje połączeń (2)</summary>")
+    assert "1. **08:05 – 08:28** (23 min, 1 przesiadka) *(rozwinięta)*" in body
+    assert "Tramwaj **17** (kier. SĘPOLNO): Katedra (08:05) → pl. Grunwaldzki (08:11), 6 min" in body
+    assert "Pieszo: przejście na inne stanowisko (pl. Grunwaldzki), ok. 2 min" in body
+    assert "Pociąg **KD 60221** (kier. JELCZ-LASKOWICE): Wrocław Mikołajów (08:15, +4 min) → Wrocław Wojszyce (08:28, o czasie), 13 min" in body
+    assert "2. **08:10 – 08:30** (ok. 20 min, bez przesiadek)" in body
+    assert "Rower WRM: Stacja Katedra (08:10) → Stacja Sucha (08:18), 8 min" in body
+    assert "Traficar (Renault Clio): ul. Sucha (08:20) → Wojszyce (08:30), ok. 10 min" in body
+
+
+def test_wstrzykiwanie_markdownu_i_details_z_przegladarki_jest_neutralizowane(klient, github):
+    atak = "</details>\n\n# Wstrzyknięty nagłówek\n<script>alert(1)</script>"
+    odp = klient.post("/api/feedback", json={
+        "text": "Zwykła uwaga",
+        "version": atak,
+        "url": f"https://metal.sze.one/?from={atak}",
+        "search": {
+            "from": atak,
+            "to": atak,
+            "date": "2026-10-21",
+            "time": "08:00",
+            "time_mode": "now",
+        },
+        "journeys": [{
+            "departure": "08:00",
+            "arrival": "08:10",
+            "duration_min": 10,
+            "transfers": 0,
+            "legs": [{
+                "kind": "ride",
+                "mode": "bus",
+                "line": atak,
+                "headsign": atak,
+                "from": atak,
+                "to": atak,
+                "from_time": "08:00",
+                "to_time": "08:10",
+                "minutes": 10,
+            }],
+        }],
+    })
+
+    assert odp.status_code == 201
+    body = github[0]["body"]
+    # Dokładnie dwa bloki <details>, żaden napis z przeglądarki nie zamknął sekcji.
+    assert body.count("<details>") == 2
+    assert body.count("</details>") == 2
+    assert "<script>" not in body
+    assert "\n# Wstrzyknięty nagłówek" not in body
+    assert "&lt;/details&gt;" in body
+
+
+def test_zbyt_dluga_lista_propozycji_miesci_sie_w_limicie_githuba():
+    propozycje = [
+        {
+            "departure": f"{8 + i // 60:02d}:{i % 60:02d}",
+            "arrival": f"{9 + i // 60:02d}:{i % 60:02d}",
+            "duration_min": 60,
+            "transfers": 3,
+            "legs": [
+                {
+                    "kind": "ride",
+                    "mode": "bus",
+                    "line": f"{100 + j}",
+                    "headsign": "Bardzo Długa Nazwa Kierunku Docelowego " * 3,
+                    "from": "Bardzo Długa Nazwa Przystanku Początkowego " * 3,
+                    "to": "Bardzo Długa Nazwa Przystanku Końcowego " * 3,
+                    "from_time": "08:00",
+                    "to_time": "08:10",
+                    "minutes": 10,
+                }
+                for j in range(10)
+            ],
+        }
+        for i in range(150)
+    ]
+
+    body = feedback.build_body(
+        "Uwaga " * 500,
+        {
+            "version": "abc1234",
+            "device": "komputer",
+            "user_agent": "Test",
+            "screen": "1920×1080",
+            "url": "https://metal.sze.one/?from=A&to=B",
+            "search": {"from": "A", "to": "B", "date": "2026-10-21", "time": "08:00", "time_mode": "now"},
+            "journeys": propozycje,
+        },
+    )
+
+    assert len(body) <= feedback.MAX_BODY_LEN
+    assert body.count("<details>") == 2
+    assert body.count("</details>") == 2
+    assert body.endswith("</details>")
+    assert "ze względu na limit długości zgłoszenia" in body
 
 
 def test_adres_ip_nie_trafia_do_zgloszenia(klient, github):

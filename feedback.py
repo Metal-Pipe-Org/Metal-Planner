@@ -9,12 +9,15 @@ stan kodów w devcode.py; gunicorn.conf.py trzyma jednego workera). Adres IP
 służy wyłącznie do ochrony przed zalewem i nigdy nie trafia do zgłoszenia.
 """
 
+from datetime import datetime
 import json
+import math
 import threading
 import time
 import urllib.request
 
 import config
+import gtfs
 
 GITHUB_ISSUES_URL = "https://api.github.com/repos/Metal-Pipe-Org/Metal-Planner/issues"
 HTTP_TIMEOUT_SEC = 10
@@ -24,11 +27,25 @@ MAX_TEXT_LEN = 5000
 TITLE_TEXT_MAX = 60
 MAX_META_VALUE_LEN = 500
 MAX_SETTINGS_ITEMS = 50
-# Treść do 5000 znaków (w UTF-8 do 4 bajtów na znak) plus dane techniczne.
-MAX_REQUEST_BYTES = 64 * 1024
+MAX_JOURNEYS = 200
+MAX_LEGS_PER_JOURNEY = 20
+# Treść do 5000 znaków (w UTF-8 do 4 bajtów na znak), pełne dane wyszukiwania
+# oraz lista pokazanych propozycji połączeń.
+MAX_REQUEST_BYTES = 256 * 1024
+# Limit długości treści zgłoszenia w API GitHuba.
+MAX_BODY_LEN = 65536
 
 RATE_LIMIT_MAX = 5
 RATE_LIMIT_WINDOW_SEC = 60 * 60
+
+_MODE_LABELS = {
+    "bus": "Autobus",
+    "tram": "Tramwaj",
+    "train": "Pociąg",
+    "cable": "Kolej linowa",
+}
+
+_MODE_LABELS_LOWER = {k: v.lower() for k, v in _MODE_LABELS.items()}
 
 _lock = threading.Lock()
 _hits = {}  # ip -> [monotonic timestamps]
@@ -49,10 +66,60 @@ def available():
 def _clean_line(value, limit=MAX_META_VALUE_LEN):
     if not isinstance(value, str):
         return ""
-    cleaned = " ".join(value.split())
+    # Jedna linia + ucieczka nawiasów kątowych: nic z przeglądarki nie złamie
+    # listy markdown ani nie zamknie przedwcześnie bloku <details>.
+    cleaned = " ".join(value.split()).replace("<", "&lt;").replace(">", "&gt;")
     if len(cleaned) > limit:
         return cleaned[:limit].rstrip() + "…"
     return cleaned
+
+
+def _clean_float(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    val = float(value)
+    return val if math.isfinite(val) else None
+
+
+def _clean_int(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and math.isfinite(value):
+        return int(round(value))
+    return None
+
+
+def _yes_no(value):
+    return "tak" if value else "nie"
+
+
+def _plural_transfers(count):
+    if count == 0:
+        return "bez przesiadek"
+    if count == 1:
+        return "1 przesiadka"
+    if 2 <= count % 10 <= 4 and not (12 <= count % 100 <= 14):
+        return f"{count} przesiadki"
+    return f"{count} przesiadek"
+
+
+def gtfs_package_info():
+    """Zakres dat i czas aktualizacji bieżącej paczki GTFS z data/gtfs.sqlite."""
+    first = gtfs.first_service_date()
+    last = gtfs.last_service_date()
+    if not first and not last:
+        return ""
+    if first and last:
+        span = f"{first.isoformat()} – {last.isoformat()}"
+    else:
+        span = (first or last).isoformat()
+    try:
+        mtime = datetime.fromtimestamp(gtfs.DB_PATH.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+        return f"{span} (zaktualizowano {mtime})"
+    except OSError:
+        return span
 
 
 def build_title(text):
@@ -80,8 +147,287 @@ def _format_changed_settings(changed):
     return ", ".join(items) if items else "brak"
 
 
+def _format_place(place):
+    if isinstance(place, str):
+        return _clean_line(place, 160)
+    if isinstance(place, dict):
+        lat = _clean_float(place.get("lat"))
+        lon = _clean_float(place.get("lon"))
+        if lat is None or lon is None:
+            return ""
+        if place.get("gps"):
+            return f"{lat:.3f}, {lon:.3f} (przybliżona pozycja z ◎)"
+        return f"punkt na mapie ({lat:.5f}, {lon:.5f})"
+    return ""
+
+
+def _format_time(search):
+    date_s = _clean_line(search.get("date"), 20)
+    time_s = _clean_line(search.get("time"), 20)
+    when = " ".join(p for p in (date_s, time_s) if p)
+    if not when:
+        return ""
+    mode = "przyjazd na" if search.get("arrive_by") else "odjazd"
+    source = "wybrane ręcznie" if search.get("time_mode") == "manual" else "teraz"
+    return f"{when} ({mode}, {source})"
+
+
+def _format_onboard(onboard):
+    if not isinstance(onboard, dict):
+        return ""
+    parts = []
+    line = _clean_line(onboard.get("line"), 40)
+    mode_raw = onboard.get("mode")
+    mode = _MODE_LABELS_LOWER.get(mode_raw, _clean_line(mode_raw, 30)) if isinstance(mode_raw, str) else ""
+    if line:
+        parts.append(f"linia {line} ({mode})" if mode else f"linia {line}")
+    headsign = _clean_line(onboard.get("headsign"), 120)
+    if headsign:
+        parts.append(f"kierunek {headsign}")
+    stop_name = _clean_line(onboard.get("stop_name"), 120)
+    matched_at = _clean_line(onboard.get("matched_at"), 20)
+    if stop_name:
+        if matched_at:
+            parts.append(f"przystanek {stop_name} (rozpoznany kurs: {matched_at})")
+        else:
+            parts.append(f"przystanek {stop_name}")
+    elif matched_at:
+        parts.append(f"rozpoznany kurs: {matched_at}")
+    slack_min = _clean_int(onboard.get("slack_min"))
+    if slack_min is not None:
+        parts.append(f"zapas {slack_min} min")
+    return ", ".join(parts) if parts else "aktywny (niepełny wybór)"
+
+
+def _format_filters(filters):
+    if not isinstance(filters, dict) or not filters:
+        return ""
+    parts = []
+    if "bike_regular" in filters:
+        parts.append(f"rowery zwykłe: {_yes_no(filters.get('bike_regular'))}")
+    if "bike_electric" in filters:
+        parts.append(f"rowery elektryczne: {_yes_no(filters.get('bike_electric'))}")
+    if "traficar" in filters:
+        traf = f"Traficar: {_yes_no(filters.get('traficar'))}"
+        if "car_vans" in filters:
+            traf += f" (dostawczaki: {_yes_no(filters.get('car_vans'))})"
+        parts.append(traf)
+    if "trains" in filters:
+        parts.append(f"pociągi: {_yes_no(filters.get('trains'))}")
+    if "routes" in filters:
+        parts.append(f"propozycje tras: {_yes_no(filters.get('routes'))}")
+    if "arrive_by" in filters:
+        parts.append(f"przyjazd na: {_yes_no(filters.get('arrive_by'))}")
+    if "walking" in filters:
+        parts.append(f"chodzenie pieszo: {_yes_no(filters.get('walking'))}")
+    return ", ".join(parts)
+
+
+def _format_view(view):
+    if not isinstance(view, dict):
+        return ""
+    screen = view.get("screen")
+    if screen == "search":
+        return "wyszukiwanie"
+    if screen == "journey_detail":
+        idx = _clean_int(view.get("journey_index"))
+        summary = _clean_line(view.get("journey_summary"), 160)
+        label = f"szczegóły propozycji #{idx}" if idx else "szczegóły propozycji"
+        return f"{label} ({summary})" if summary else label
+    if screen == "timetable":
+        tt = view.get("timetable")
+        if not isinstance(tt, dict):
+            return "rozkład jazdy"
+        tt_kind = tt.get("kind")
+        if tt_kind == "line":
+            line = _clean_line(tt.get("line"), 40)
+            mode_raw = tt.get("mode")
+            mode = _MODE_LABELS_LOWER.get(mode_raw, _clean_line(mode_raw, 30)) if isinstance(mode_raw, str) else ""
+            variant = _clean_line(tt.get("variant"), 120)
+            head = f"rozkład linii {line}" if line else "rozkład linii"
+            if mode:
+                head += f" ({mode})"
+            if variant:
+                head += f", kierunek {variant}"
+            return head
+        if tt_kind == "stop":
+            stop = _clean_line(tt.get("stop"), 120)
+            head = f"rozkład przystanku {stop}" if stop else "rozkład przystanku"
+            extra = []
+            point = _clean_line(tt.get("point"), 120)
+            if point:
+                extra.append(f"słupek: {point}")
+            board_mode = tt.get("board_mode")
+            if board_mode == "full":
+                extra.append("tryb: pełny rozkład")
+            elif board_mode == "time":
+                extra.append("tryb: podana godzina")
+            lines = tt.get("lines")
+            if isinstance(lines, list) and lines:
+                cleaned_lines = [_clean_line(str(n), 20) for n in lines[:30]]
+                cleaned_lines = [n for n in cleaned_lines if n]
+                if cleaned_lines:
+                    extra.append("wybrane linie: " + ", ".join(cleaned_lines))
+            open_dep = _clean_line(tt.get("open_departure"), 160)
+            if open_dep:
+                extra.append(f"rozwinięty kurs: {open_dep}")
+            return f"{head} ({'; '.join(extra)})" if extra else head
+        query = _clean_line(tt.get("query"), 120)
+        return f"rozkład jazdy (wpisano: {query})" if query else "rozkład jazdy (brak wyboru)"
+    return ""
+
+
+def _format_stop_time(time_str, delay):
+    t = _clean_line(time_str, 20)
+    d = _clean_int(delay)
+    if d is not None:
+        delay_txt = f"+{d} min" if d > 0 else "o czasie"
+        return f"{t}, {delay_txt}" if t else delay_txt
+    return t
+
+
+def _format_leg(leg):
+    if not isinstance(leg, dict):
+        return ""
+    kind = leg.get("kind")
+    mins = _clean_int(leg.get("minutes"))
+    frm = _clean_line(leg.get("from"), 120)
+    to = _clean_line(leg.get("to"), 120)
+
+    if kind == "walk":
+        note = _clean_line(leg.get("note"), 160)
+        metres = _clean_int(leg.get("metres"))
+        if note:
+            desc = f"Pieszo: {note}"
+        elif leg.get("to_car"):
+            place = f" ({to}" + (f", {metres} m)" if metres else ")") if to else (f" ({metres} m)" if metres else "")
+            desc = f"Pieszo: dojście do auta{place}"
+        elif frm and to:
+            if frm == to:
+                desc = f"Pieszo: przejście na inne stanowisko ({frm})"
+            else:
+                desc = f"Pieszo: {frm} → {to}"
+        elif to:
+            desc = f"Pieszo: dojście do {to}"
+        else:
+            desc = "Pieszo"
+        return f"{desc}, ok. {mins} min" if mins is not None else desc
+
+    if kind == "bike":
+        ft = _clean_line(leg.get("from_time"), 20)
+        tt = _clean_line(leg.get("to_time"), 20)
+        left = f"{frm} ({ft})" if ft else frm
+        right = f"{to} ({tt})" if tt else to
+        route = f"{left} → {right}" if (left or right) else ""
+        tail = f", {mins} min" if mins is not None else ""
+        return f"Rower WRM: {route}{tail}" if route else f"Rower WRM{tail}"
+
+    if kind == "drive":
+        model = _clean_line(leg.get("model"), 80)
+        ft = _clean_line(leg.get("from_time"), 20)
+        tt = _clean_line(leg.get("to_time"), 20)
+        left = f"{frm} ({ft})" if ft else frm
+        right = f"{to} ({tt})" if tt else to
+        head = f"Traficar ({model})" if model else "Traficar"
+        route = f": {left} → {right}" if (left or right) else ""
+        tail = f", ok. {mins} min" if mins is not None else ""
+        return f"{head}{route}{tail}"
+
+    # Zwykły przejazd (autobus, tramwaj, pociąg, kolej linowa).
+    mode_raw = leg.get("mode")
+    mode = _MODE_LABELS.get(mode_raw, _clean_line(mode_raw, 30) if isinstance(mode_raw, str) else "") or "Linia"
+    line = _clean_line(leg.get("line"), 40)
+    headsign = _clean_line(leg.get("headsign"), 120)
+    ft = _format_stop_time(leg.get("from_time"), leg.get("dep_delay"))
+    tt = _format_stop_time(leg.get("to_time"), leg.get("arr_delay"))
+
+    head = f"{mode} **{line}**" if line else mode
+    if headsign:
+        head += f" (kier. {headsign})"
+    if leg.get("onboard"):
+        head += " [obecny pojazd]"
+
+    left = f"{frm} ({ft})" if (frm and ft) else (frm or ft)
+    right = f"{to} ({tt})" if (to and tt) else (to or tt)
+    route = f": {left} → {right}" if (left or right) else ""
+    tail = f", {mins} min" if mins is not None else ""
+    return f"{head}{route}{tail}"
+
+
+def _format_journey(index, journey):
+    if not isinstance(journey, dict):
+        return ""
+    dep = _clean_line(journey.get("departure"), 20)
+    arr = _clean_line(journey.get("arrival"), 20)
+    dur = _clean_int(journey.get("duration_min"))
+    transfers = _clean_int(journey.get("transfers"))
+
+    meta_parts = []
+    if dur is not None:
+        meta_parts.append(f"ok. {dur} min" if journey.get("traficar") else f"{dur} min")
+    if transfers is not None:
+        meta_parts.append(_plural_transfers(transfers))
+    meta_str = f" ({', '.join(meta_parts)})" if meta_parts else ""
+    sel_str = " *(rozwinięta)*" if journey.get("selected") else ""
+    clock = f"**{dep} – {arr}**" if (dep or arr) else "**połączenie**"
+
+    lines = [f"{index}. {clock}{meta_str}{sel_str}"]
+    raw_legs = journey.get("legs")
+    if isinstance(raw_legs, list):
+        for leg in raw_legs[:MAX_LEGS_PER_JOURNEY]:
+            formatted = _format_leg(leg)
+            if formatted:
+                lines.append(f"   - {formatted}")
+    return "\n".join(lines)
+
+
+def _format_journeys_block(journeys, budget):
+    if not isinstance(journeys, list) or not journeys:
+        return ""
+    valid = [j for j in journeys[:MAX_JOURNEYS] if isinstance(j, dict)]
+    if not valid:
+        return ""
+
+    total = len(journeys)
+    prefix = f"\n\n<details>\n<summary>Pokazane propozycje połączeń ({total})</summary>\n\n"
+    suffix = "\n\n</details>"
+    note_reserve = len(
+        f"\n\n… (ucięto — pokazano {total} z {total} propozycji ze względu na limit długości zgłoszenia)"
+    )
+
+    if len(prefix) + len(suffix) + note_reserve > budget:
+        return ""
+
+    chunks = []
+    used = len(prefix) + len(suffix)
+    truncated = len(valid) < total
+
+    for i, journey in enumerate(valid, 1):
+        entry = _format_journey(i, journey)
+        if not entry:
+            continue
+        sep = "\n" if chunks else ""
+        reserve = note_reserve if (i < len(valid) or truncated) else 0
+        if used + len(sep) + len(entry) + reserve > budget:
+            truncated = True
+            break
+        chunks.append(entry)
+        used += len(sep) + len(entry)
+
+    if not chunks:
+        return ""
+
+    body = "\n".join(chunks)
+    if truncated:
+        body += (
+            f"\n\n… (ucięto — pokazano {len(chunks)} z {total} propozycji "
+            "ze względu na limit długości zgłoszenia)"
+        )
+    return prefix + body + suffix
+
+
 def build_body(text, meta):
-    """Treść zgłoszenia: uwagi pasażera i zwinięta sekcja z danymi zgłoszenia."""
+    """Treść zgłoszenia: uwagi pasażera, zwinięte dane zgłoszenia i ew. propozycje."""
     meta = meta if isinstance(meta, dict) else {}
     version = _clean_line(meta.get("version"), 80) or "nieznana"
     device = _clean_line(meta.get("device"), 40) or "nieznane"
@@ -89,6 +435,8 @@ def build_body(text, meta):
     screen = _clean_line(meta.get("screen"), 60) or "nieznany"
     url = _clean_line(meta.get("url"), MAX_META_VALUE_LEN)
     settings_str = _format_changed_settings(meta.get("changed_settings"))
+    search = meta.get("search") if isinstance(meta.get("search"), dict) else None
+    gtfs_pkg = _clean_line(meta.get("gtfs_package"), 120)
 
     details = [
         f"- **Wersja:** {version}",
@@ -98,15 +446,43 @@ def build_body(text, meta):
     ]
     if url:
         details.append(f"- **Adres:** {url}")
+    if search is not None:
+        view_str = _format_view(search.get("view"))
+        if view_str:
+            details.append(f"- **Widok:** {view_str}")
+        if "onboard" in search and isinstance(search.get("onboard"), dict):
+            details.append(f"- **Jestem w pojeździe:** {_format_onboard(search.get('onboard'))}")
+        else:
+            from_str = _format_place(search.get("from"))
+            if from_str:
+                details.append(f"- **Skąd:** {from_str}")
+        to_str = _format_place(search.get("to"))
+        if to_str:
+            details.append(f"- **Dokąd:** {to_str}")
+        time_str = _format_time(search)
+        if time_str:
+            details.append(f"- **Czas:** {time_str}")
+        filters_str = _format_filters(search.get("filters"))
+        if filters_str:
+            details.append(f"- **Filtry:** {filters_str}")
+    if gtfs_pkg:
+        details.append(f"- **Paczka GTFS:** {gtfs_pkg}")
     details.append(f"- **Zmienione ustawienia:** {settings_str}")
 
-    return (
-        f"{text.strip()}\n\n"
-        "<details>\n"
+    details_block = (
+        "\n\n<details>\n"
         "<summary>Dane zgłoszenia</summary>\n\n"
         + "\n".join(details)
         + "\n\n</details>"
     )
+    text_clean = text.strip()
+    if len(text_clean) + len(details_block) > MAX_BODY_LEN:
+        allowed_text = max(0, MAX_BODY_LEN - len(details_block) - 1)
+        text_clean = text_clean[:allowed_text].rstrip() + "…"
+    base = text_clean + details_block
+
+    journeys_block = _format_journeys_block(meta.get("journeys"), MAX_BODY_LEN - len(base))
+    return base + journeys_block
 
 
 def _check_limit(client_ip):
@@ -160,7 +536,12 @@ def submit(text, meta, client_ip):
     if len(cleaned) > MAX_TEXT_LEN:
         raise InvalidFeedback(f"Zgłoszenie jest za długie (maksymalnie {MAX_TEXT_LEN} znaków).")
 
+    enriched = dict(meta) if isinstance(meta, dict) else {}
+    include_search = isinstance(enriched.get("search"), dict) or bool(enriched.get("url"))
+    if include_search and "gtfs_package" not in enriched:
+        enriched["gtfs_package"] = gtfs_package_info()
+
     _check_limit(client_ip)
-    created = _post_issue(build_title(cleaned), build_body(cleaned, meta))
+    created = _post_issue(build_title(cleaned), build_body(cleaned, enriched))
     _record_hit(client_ip)
     return created

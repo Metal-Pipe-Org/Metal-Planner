@@ -596,6 +596,8 @@ def init_routes(app):
                     "screen": data.get("screen"),
                     "url": data.get("url"),
                     "changed_settings": data.get("changed_settings"),
+                    "search": data.get("search"),
+                    "journeys": data.get("journeys"),
                 },
                 request.remote_addr,
             )

@@ -199,8 +199,9 @@ async function postJson(url, payload) {
 
 // Formularz zgłaszania uwag bez konta na GitHubie (zgłoszenie #513):
 // zbiera podstawowe dane techniczne i wysyła je na /api/feedback.
-// Podpinane z bloku ustawień (SETTINGS żyje wewnątrz `if (startInput)`).
+// Podpinane z bloku ustawień i wyszukiwarki (żyją wewnątrz `if (startInput)`).
 let collectChangedSettings = () => ({});
+let collectSearchFeedback = () => ({});
 
 function syncFeedbackSubmit() {
     feedbackSubmit.disabled = !feedbackText.value.trim();
@@ -244,7 +245,10 @@ feedbackForm.addEventListener('submit', async e => {
         screen: `${window.innerWidth}×${window.innerHeight}`,
         changed_settings: collectChangedSettings(),
     };
-    if (feedbackIncludeSearch.checked) payload.url = location.href;
+    if (feedbackIncludeSearch.checked) {
+        payload.url = location.href;
+        Object.assign(payload, collectSearchFeedback());
+    }
 
     try {
         const created = await postJson('/api/feedback', payload);
@@ -7699,6 +7703,152 @@ function syncAddress() {
     const query = params ? readableQuery(params) : '';
     history.replaceState(null, '', query ? '?' + query : location.pathname);
 }
+
+/** Odcinek propozycji w zwięzłej formie do zgłoszenia (#581): bez geometrii
+    i przystanków po drodze, ale z linią, przystankami, godzinami i opóźnieniem. */
+function serializeLegForFeedback(leg) {
+    if (leg.kind === 'walk') {
+        const out = {
+            kind: 'walk',
+            from: leg.from || '',
+            to: leg.to || '',
+            minutes: leg.minutes,
+        };
+        if (leg.note) out.note = leg.note;
+        if (leg.to_car) out.to_car = true;
+        if (leg.metres) out.metres = leg.metres;
+        return out;
+    }
+    if (leg.kind === 'bike') {
+        return {
+            kind: 'bike',
+            from: leg.from || '',
+            to: leg.to || '',
+            from_time: leg.from_time || '',
+            to_time: leg.to_time || '',
+            minutes: leg.minutes,
+        };
+    }
+    if (leg.kind === 'drive') {
+        return {
+            kind: 'drive',
+            model: leg.model || '',
+            from: leg.from || '',
+            to: leg.to || '',
+            from_time: leg.from_time || '',
+            to_time: leg.to_time || '',
+            minutes: leg.minutes,
+        };
+    }
+    const late = trainDelays[leg.trip] || {};
+    const depDelay = (late[leg.from] || {}).dep;
+    const arrDelay = (late[leg.to] || {}).arr;
+    const out = {
+        kind: 'ride',
+        mode: leg.mode || '',
+        line: leg.num || leg.line || '',
+        headsign: leg.headsign || '',
+        from: leg.from || '',
+        to: leg.to || '',
+        from_time: leg.from_time || '',
+        to_time: leg.to_time || '',
+        minutes: leg.minutes,
+    };
+    if (leg.onboard) out.onboard = true;
+    if (typeof depDelay === 'number') out.dep_delay = depDelay;
+    if (typeof arrDelay === 'number') out.arr_delay = arrDelay;
+    return out;
+}
+
+/** Pełny stan wyszukiwania dla formularza uwag (#581) - osobno od linku, który
+    celowo pomija m.in. „teraz", filtry, tryb z pokładu i pozycję z ◎. */
+collectSearchFeedback = () => {
+    const search = {
+        time: $('time').value,
+        date: $('date').value,
+        time_mode: timeChosen ? 'manual' : 'now',
+        arrive_by: Boolean(arriveBy && !onboardOn),
+        filters: {
+            bike_regular: Boolean(bikeRegularOn),
+            bike_electric: Boolean(bikeElectricOn),
+            traficar: Boolean(carsOn),
+            car_vans: Boolean($('car-vans') && $('car-vans').checked),
+            trains: Boolean(trainsOn),
+            routes: Boolean(!$('routes-on') || $('routes-on').checked),
+            walking: Boolean(!$('walking') || $('walking').checked),
+            arrive_by: Boolean(arriveBy && !onboardOn),
+        },
+    };
+
+    if (onboardOn) {
+        const num = obLineInput ? obLineInput.value.trim() : '';
+        const dir = obDirection();
+        const stopOpt = obStopSelect && obStopSelect.selectedIndex >= 0
+            ? obStopSelect.options[obStopSelect.selectedIndex] : null;
+        const stopName = obStopSelect && obStopSelect.value && stopOpt ? stopOpt.text : '';
+        search.onboard = {
+            line: num,
+            mode: num ? obLineMode(num) : '',
+            headsign: dir ? dir.headsign : '',
+            stop_name: stopName,
+            slack_min: $('onboard-slack') ? Number($('onboard-slack').value) : null,
+            matched_at: (lastFlow && lastFlow.onboard && lastFlow.onboard.at) || '',
+        };
+    } else if (hereIsStart()) {
+        // Pozycję z ◎ zaokrąglamy do 3 miejsc (~110 × 70 m we Wrocławiu) już przed wysłaniem.
+        search.from = {
+            gps: true,
+            lat: Number(sel.start.lat.toFixed(3)),
+            lon: Number(sel.start.lon.toFixed(3)),
+        };
+    } else if (isPoint(sel.start)) {
+        search.from = {
+            lat: Number(sel.start.lat.toFixed(5)),
+            lon: Number(sel.start.lon.toFixed(5)),
+        };
+    } else if (startInput.value.trim()) {
+        search.from = startInput.value.trim();
+    }
+
+    if (isPoint(sel.end)) {
+        search.to = {
+            lat: Number(sel.end.lat.toFixed(5)),
+            lon: Number(sel.end.lon.toFixed(5)),
+        };
+    } else if (endInput.value.trim()) {
+        search.to = endInput.value.trim();
+    }
+
+    if (inTimetable()) {
+        search.view = {
+            screen: 'timetable',
+            timetable: window.timetableMode ? window.timetableMode.snapshot() : null,
+        };
+    } else if (selectedJourney !== null && journeys[selectedJourney]) {
+        const j = journeys[selectedJourney];
+        search.view = {
+            screen: 'journey_detail',
+            journey_index: selectedJourney + 1,
+            journey_summary: `${j.departure} – ${j.arrival} (${j.traficar ? 'ok. ' : ''}${j.duration_min} min)`,
+        };
+    } else {
+        search.view = {screen: 'search'};
+    }
+
+    const result = {search};
+    if (journeys.length) {
+        result.journeys = journeys.map((j, i) => ({
+            departure: j.departure || '',
+            arrival: j.arrival || '',
+            duration_min: j.duration_min,
+            transfers: j.transfers,
+            traficar: Boolean(j.traficar),
+            selected: i === selectedJourney,
+            legs: (j.legs || []).map(serializeLegForFeedback),
+        }));
+    }
+    return result;
+};
 
 const SHARE_DONE_MS = 1500;
 let shareDoneTimer = null;
