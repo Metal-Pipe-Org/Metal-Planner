@@ -29,8 +29,13 @@ MAX_META_VALUE_LEN = 500
 MAX_SETTINGS_ITEMS = 50
 MAX_JOURNEYS = 200
 MAX_LEGS_PER_JOURNEY = 20
-# Treść do 5000 znaków (w UTF-8 do 4 bajtów na znak), pełne dane wyszukiwania
-# oraz lista pokazanych propozycji połączeń.
+MAX_MAP_SEGMENTS = 300
+MAX_MAP_NODES = 150
+MAX_MAP_WALKS = 100
+MAX_MAP_BIKES = 50
+MAX_MAP_CARS = 50
+# Treść do 5000 znaków (w UTF-8 do 4 bajtów na znak), pełne dane wyszukiwania,
+# zawartość mapy oraz lista pokazanych propozycji połączeń.
 MAX_REQUEST_BYTES = 256 * 1024
 # Limit długości treści zgłoszenia w API GitHuba.
 MAX_BODY_LEN = 65536
@@ -381,6 +386,352 @@ def _format_journey(index, journey):
     return "\n".join(lines)
 
 
+def _fmt_mins(sec):
+    mins = max(0, int(round(sec / 60)))
+    if mins < 60:
+        return f"{mins} min"
+    h, m = divmod(mins, 60)
+    return f"{h} h {m} min" if m else f"{h} h"
+
+
+def _day_offset_label(offset):
+    if offset == 1:
+        return "jutro"
+    if offset > 1:
+        return f"za {offset} dni"
+    if offset == -1:
+        return "dzień wcześniej"
+    if offset < -1:
+        return f"{abs(offset)} dni wcześniej"
+    return ""
+
+
+def _format_headline(headline):
+    """Czytelna linijka paska „Najszybciej…” (także bez listy propozycji)."""
+    if not isinstance(headline, dict):
+        return None
+    starts = _clean_line(headline.get("starts"), 20)
+    best_arr = _clean_line(headline.get("best_arrival"), 20)
+    best_sec = _clean_int(headline.get("best_sec"))
+    departure = _clean_line(headline.get("departure"), 20)
+    arrive_by = _clean_line(headline.get("arrive_by"), 20)
+    day_offset = _clean_int(headline.get("day_offset")) or 0
+    map_from = _clean_line(headline.get("map_from"), 20)
+    deadline = _clean_line(headline.get("deadline"), 20)
+
+    if not starts and not best_arr and best_sec is None:
+        return None
+
+    label = f"Najpóźniej (na {arrive_by})" if arrive_by else "Najszybciej"
+    parts = []
+    if starts or best_arr:
+        span = f"{starts} → {best_arr}" if (starts and best_arr) else (starts or best_arr)
+        meta_bits = []
+        if best_sec is not None:
+            if not arrive_by and departure:
+                meta_bits.append(f"{_fmt_mins(best_sec)} od {departure}")
+            else:
+                meta_bits.append(_fmt_mins(best_sec))
+        day_lbl = _day_offset_label(day_offset)
+        if day_lbl:
+            meta_bits.append(day_lbl)
+        if meta_bits:
+            span += f" ({', '.join(meta_bits)})"
+        parts.append(span)
+
+    raw_legs = headline.get("legs")
+    if isinstance(raw_legs, list) and raw_legs:
+        leg_strs = []
+        for leg in raw_legs[:MAX_LEGS_PER_JOURNEY]:
+            if not isinstance(leg, dict):
+                continue
+            if leg.get("kind") == "walk":
+                mins = _clean_int(leg.get("minutes"))
+                leg_strs.append(f"pieszo {mins} min" if mins is not None else "pieszo")
+            else:
+                kind_raw = leg.get("kind")
+                mode = _MODE_LABELS_LOWER.get(kind_raw, _clean_line(kind_raw, 30)) if isinstance(kind_raw, str) else ""
+                num = _clean_line(leg.get("num"), 40)
+                if mode and num:
+                    leg_strs.append(f"{mode} {num}")
+                elif num or mode:
+                    leg_strs.append(num or mode)
+        if leg_strs:
+            parts.append("linie: " + " → ".join(leg_strs))
+
+    if map_from and deadline:
+        parts.append(f"zakres mapy: {map_from}–{deadline}")
+
+    return (label, "; ".join(parts)) if parts else None
+
+
+def _format_map_segment(seg):
+    if not isinstance(seg, dict):
+        return ""
+    kind_raw = seg.get("kind")
+    mode = _MODE_LABELS.get(kind_raw, _clean_line(kind_raw, 30) if isinstance(kind_raw, str) else "") or "Linia"
+    num = _clean_line(seg.get("num"), 40)
+    headsign = _clean_line(seg.get("headsign"), 120)
+    frm = _clean_line(seg.get("from"), 120)
+    to = _clean_line(seg.get("to"), 120)
+    ft = _clean_line(seg.get("from_time"), 20)
+    tt = _clean_line(seg.get("to_time"), 20)
+    arrive = _clean_line(seg.get("arrive"), 20)
+
+    head = f"{mode} **{num}**" if num else mode
+    if headsign:
+        head += f" (kier. {headsign})"
+    left = f"{frm} ({ft})" if (frm and ft) else (frm or ft)
+    right = f"{to} ({tt})" if (to and tt) else (to or tt)
+    route = f": {left} → {right}" if (left or right) else ""
+    tail = f", do celu {arrive}" if arrive else ""
+    return f"- {head}{route}{tail}"
+
+
+def _format_map_node(node):
+    if not isinstance(node, dict):
+        return ""
+    name = _clean_line(node.get("name"), 120)
+    if not name:
+        return ""
+    role_map = {"start": "start", "end": "cel", "transfer": "przesiadka"}
+    role = role_map.get(node.get("role"), "")
+    at = _clean_line(node.get("at"), 20)
+    tag_bits = [b for b in (role, f"od {at}" if at else "") if b]
+    header = f"**{name}**" + (f" ({', '.join(tag_bits)})" if tag_bits else "")
+
+    def _fmt_node_line(entry, time_key, time_prefix):
+        if not isinstance(entry, dict):
+            return ""
+        num = _clean_line(entry.get("num"), 40)
+        headsign = _clean_line(entry.get("headsign"), 100)
+        t = _clean_line(entry.get(time_key), 20)
+        if not num:
+            return ""
+        s = f"{num} kier. {headsign}" if headsign else num
+        if t:
+            s += f" ({time_prefix} {t})"
+        return s
+
+    clauses = []
+    board = node.get("board")
+    if isinstance(board, list) and board:
+        items = [_fmt_node_line(x, "depart_by", "do") for x in board[:30]]
+        items = [x for x in items if x]
+        if items:
+            clauses.append("wsiadanie w " + ", ".join(items))
+    arrive = node.get("arrive")
+    if isinstance(arrive, list) and arrive:
+        items = [_fmt_node_line(x, "at", "o") for x in arrive[:30]]
+        items = [x for x in items if x]
+        if items:
+            clauses.append("przyjazd " + ", ".join(items))
+    return f"- {header}: {'; '.join(clauses)}" if clauses else f"- {header}"
+
+
+def _format_map_walk(walk):
+    if not isinstance(walk, dict):
+        return ""
+    frm = _clean_line(walk.get("from"), 120)
+    to = _clean_line(walk.get("to"), 120)
+    if not frm or not to:
+        return ""
+    mins = _clean_int(walk.get("minutes"))
+    metres = _clean_int(walk.get("metres"))
+    bits = []
+    if mins is not None:
+        bits.append(f"ok. {mins} min")
+    if metres is not None:
+        bits.append(f"{metres} m")
+    suffix = f" ({', '.join(bits)})" if bits else ""
+    return f"- {frm} → {to}{suffix}"
+
+
+def _format_map_bike(bike):
+    if not isinstance(bike, dict):
+        return ""
+    name = _clean_line(bike.get("name"), 120)
+    if not name:
+        return ""
+    frm = _clean_line(bike.get("from"), 120)
+    at = _clean_line(bike.get("at"), 20)
+    count = _clean_int(bike.get("bikes"))
+    electric = _clean_int(bike.get("electric"))
+    bits = []
+    if frm:
+        bits.append(f"dojście z {frm}")
+    if at:
+        bits.append(at)
+    if count is not None:
+        info = f"{count} szt."
+        if electric:
+            info += f" (w tym {electric} elektr.)"
+        bits.append(info)
+    head = name + (f" ({', '.join(bits)})" if bits else "")
+    rides = bike.get("rides")
+    ride_strs = []
+    if isinstance(rides, list):
+        for r in rides[:15]:
+            if not isinstance(r, dict):
+                continue
+            to = _clean_line(r.get("to"), 120)
+            if not to:
+                continue
+            mins = _clean_int(r.get("minutes"))
+            rat = _clean_line(r.get("at"), 20)
+            rbits = [b for b in (f"{mins} min" if mins is not None else "", rat) if b]
+            ride_strs.append(f"{to} ({', '.join(rbits)})" if rbits else to)
+    return f"- {head} → " + ", ".join(ride_strs) if ride_strs else f"- {head}"
+
+
+def _format_map_car(car):
+    if not isinstance(car, dict):
+        return ""
+    model = _clean_line(car.get("model"), 80)
+    plate = _clean_line(car.get("plate"), 30)
+    frm = _clean_line(car.get("from"), 120)
+    at = _clean_line(car.get("at"), 20)
+    arrival = _clean_line(car.get("arrival"), 20)
+    drive_min = _clean_int(car.get("drive_min"))
+    to_dest_m = _clean_int(car.get("to_dest_m"))
+
+    name = f"{model} ({plate})" if (model and plate) else (model or plate or "Auto")
+    parts = [name]
+    if frm:
+        parts.append(f"przy {frm}" + (f" ({at})" if at else ""))
+    elif at:
+        parts.append(f"o {at}")
+    if arrival:
+        parts.append(f"w celu ok. {arrival}")
+    extra = []
+    if drive_min is not None:
+        extra.append(f"ok. {drive_min} min jazdy")
+    if to_dest_m is not None:
+        extra.append(f"{to_dest_m} m do celu")
+    if extra:
+        parts.append(", ".join(extra))
+    return "- " + " · ".join(parts)
+
+
+def _format_map_block(map_data, budget):
+    if not isinstance(map_data, dict) or not map_data:
+        return ""
+
+    sections = []
+
+    raw_segs = map_data.get("segments")
+    if isinstance(raw_segs, list) and raw_segs:
+        lines = [_format_map_segment(s) for s in raw_segs[:MAX_MAP_SEGMENTS]]
+        lines = [x for x in lines if x]
+        if lines:
+            sections.append(("**Linie na mapie:**", lines))
+
+    raw_nodes = map_data.get("nodes")
+    if isinstance(raw_nodes, list) and raw_nodes:
+        lines = [_format_map_node(n) for n in raw_nodes[:MAX_MAP_NODES]]
+        lines = [x for x in lines if x]
+        if lines:
+            sections.append(("**Przesiadki i węzły:**", lines))
+
+    raw_walks = map_data.get("walks")
+    if isinstance(raw_walks, list) and raw_walks:
+        lines = [_format_map_walk(w) for w in raw_walks[:MAX_MAP_WALKS]]
+        lines = [x for x in lines if x]
+        if lines:
+            sections.append(("**Przejścia piesze:**", lines))
+
+    raw_bikes = map_data.get("bikes")
+    if isinstance(raw_bikes, list) and raw_bikes:
+        lines = [_format_map_bike(b) for b in raw_bikes[:MAX_MAP_BIKES]]
+        lines = [x for x in lines if x]
+        if lines:
+            sections.append(("**Rowery WRM na mapie:**", lines))
+
+    raw_cars = map_data.get("cars")
+    if isinstance(raw_cars, list) and raw_cars:
+        lines = [_format_map_car(c) for c in raw_cars[:MAX_MAP_CARS]]
+        lines = [x for x in lines if x]
+        if map_data.get("cars_dest_in_zone") is False:
+            lines.append("- Uwaga: cel poza strefą Traficara")
+        if lines:
+            sections.append(("**Auta Traficara na mapie:**", lines))
+
+    scheme_extra = map_data.get("scheme_extra")
+    if isinstance(scheme_extra, dict):
+        extra_lines = []
+        for e in (scheme_extra.get("edges") or [])[:MAX_MAP_SEGMENTS]:
+            if not isinstance(e, dict):
+                continue
+            frm = _clean_line(e.get("from"), 120)
+            to = _clean_line(e.get("to"), 120)
+            num = _clean_line(e.get("num"), 40)
+            kind_raw = e.get("kind")
+            mode = _MODE_LABELS.get(kind_raw, _clean_line(kind_raw, 30) if isinstance(kind_raw, str) else "") or "Linia"
+            if frm and to and num:
+                extra_lines.append(f"- {mode} **{num}**: {frm} → {to}")
+        bare = [_clean_line(b, 120) for b in (scheme_extra.get("bare_nodes") or [])[:50] if isinstance(b, str)]
+        bare = [b for b in bare if b]
+        if bare:
+            extra_lines.append("- Końce linii bez kropki przesiadki: " + ", ".join(bare))
+        for bp in (scheme_extra.get("bikes") or [])[:MAX_MAP_BIKES]:
+            if not isinstance(bp, dict):
+                continue
+            frm = _clean_line(bp.get("from"), 120)
+            to = _clean_line(bp.get("to"), 120)
+            mins = _clean_int(bp.get("minutes"))
+            if frm and to:
+                extra_lines.append(
+                    f"- Rower na schemacie: {frm} → {to}" + (f" ({mins} min)" if mins is not None else "")
+                )
+        if extra_lines:
+            sections.append(("**Dodatkowo na schemacie blokowym:**", extra_lines))
+
+    if not sections:
+        return ""
+
+    prefix = "\n\n<details>\n<summary>Pokazany wynik na mapie</summary>\n\n"
+    suffix = "\n\n</details>"
+    trunc_note = "\n\n… (ucięto część zawartości mapy ze względu na limit długości zgłoszenia)"
+    if len(prefix) + len(suffix) + len(trunc_note) > budget:
+        return ""
+
+    out_lines = []
+    used = len(prefix) + len(suffix)
+    truncated = False
+
+    for heading, items in sections:
+        if truncated:
+            break
+        lead = "\n\n" if out_lines else ""
+        head_cost = len(lead) + len(heading)
+        if used + head_cost + len(trunc_note) > budget:
+            truncated = True
+            break
+        # Dodajemy nagłówek dopiero, gdy zmieści się przynajmniej jeden wiersz sekcji.
+        first_item = items[0]
+        if used + head_cost + 1 + len(first_item) + len(trunc_note) > budget:
+            truncated = True
+            break
+        out_lines.append(lead + heading)
+        used += head_cost
+        for idx, item in enumerate(items):
+            is_last_overall = (heading is sections[-1][0]) and (idx == len(items) - 1)
+            reserve = 0 if is_last_overall else len(trunc_note)
+            if used + 1 + len(item) + reserve > budget:
+                truncated = True
+                break
+            out_lines.append("\n" + item)
+            used += 1 + len(item)
+
+    if not out_lines:
+        return ""
+
+    body = "".join(out_lines)
+    if truncated:
+        body += trunc_note
+    return prefix + body + suffix
+
+
 def _format_journeys_block(journeys, budget):
     if not isinstance(journeys, list) or not journeys:
         return ""
@@ -415,6 +766,12 @@ def _format_journeys_block(journeys, budget):
         used += len(sep) + len(entry)
 
     if not chunks:
+        skip_note = (
+            f"… (pominięto wszystkie {total} propozycji "
+            "ze względu na limit długości zgłoszenia)"
+        )
+        if len(prefix) + len(skip_note) + len(suffix) <= budget:
+            return prefix + skip_note + suffix
         return ""
 
     body = "\n".join(chunks)
@@ -427,7 +784,7 @@ def _format_journeys_block(journeys, budget):
 
 
 def build_body(text, meta):
-    """Treść zgłoszenia: uwagi pasażera, zwinięte dane zgłoszenia i ew. propozycje."""
+    """Treść zgłoszenia: uwagi pasażera, zwinięte dane zgłoszenia, mapa i ew. propozycje."""
     meta = meta if isinstance(meta, dict) else {}
     version = _clean_line(meta.get("version"), 80) or "nieznana"
     device = _clean_line(meta.get("device"), 40) or "nieznane"
@@ -462,6 +819,13 @@ def build_body(text, meta):
         time_str = _format_time(search)
         if time_str:
             details.append(f"- **Czas:** {time_str}")
+        headline_pair = _format_headline(search.get("headline"))
+        if headline_pair:
+            details.append(f"- **{headline_pair[0]}:** {headline_pair[1]}")
+        else:
+            no_result = _clean_line(search.get("no_result"), 300)
+            if no_result:
+                details.append(f"- **Wynik:** {no_result}")
         filters_str = _format_filters(search.get("filters"))
         if filters_str:
             details.append(f"- **Filtry:** {filters_str}")
@@ -481,8 +845,14 @@ def build_body(text, meta):
         text_clean = text_clean[:allowed_text].rstrip() + "…"
     base = text_clean + details_block
 
-    journeys_block = _format_journeys_block(meta.get("journeys"), MAX_BODY_LEN - len(base))
-    return base + journeys_block
+    # Budżet 65536 znaków dzielą mapa i propozycje: najpierw mieści się mapa,
+    # a propozycje ucinają się przed mapą.
+    map_block = _format_map_block(meta.get("map"), MAX_BODY_LEN - len(base))
+    journeys_block = _format_journeys_block(
+        meta.get("journeys"),
+        MAX_BODY_LEN - len(base) - len(map_block),
+    )
+    return base + map_block + journeys_block
 
 
 def _check_limit(client_ip):
@@ -537,7 +907,11 @@ def submit(text, meta, client_ip):
         raise InvalidFeedback(f"Zgłoszenie jest za długie (maksymalnie {MAX_TEXT_LEN} znaków).")
 
     enriched = dict(meta) if isinstance(meta, dict) else {}
-    include_search = isinstance(enriched.get("search"), dict) or bool(enriched.get("url"))
+    include_search = (
+        isinstance(enriched.get("search"), dict)
+        or isinstance(enriched.get("map"), dict)
+        or bool(enriched.get("url"))
+    )
     if include_search and "gtfs_package" not in enriched:
         enriched["gtfs_package"] = gtfs_package_info()
 

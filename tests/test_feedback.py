@@ -431,6 +431,330 @@ def test_zbyt_dluga_lista_propozycji_miesci_sie_w_limicie_githuba():
     assert "ze względu na limit długości zgłoszenia" in body
 
 
+def test_wylaczone_propozycje_tras_wysylaja_pasek_i_blok_mapy(klient, github):
+    odp = klient.post("/api/feedback", json={
+        "text": "Na mapie brakuje 146 z Grunwaldzkiego",
+        "url": "https://metal.sze.one/?from=Katedra&to=Wojszyce",
+        "search": {
+            "from": "Katedra",
+            "to": "Wojszyce",
+            "date": "2026-10-21",
+            "time": "08:00",
+            "time_mode": "now",
+            "arrive_by": False,
+            "filters": {"routes": False, "trains": True, "traficar": True},
+            "headline": {
+                "starts": "08:05",
+                "best_arrival": "08:28",
+                "best_sec": 1680,
+                "departure": "08:00",
+                "map_from": "08:00",
+                "deadline": "08:40",
+                "legs": [
+                    {"kind": "walk", "minutes": 2},
+                    {"kind": "tram", "num": "17"},
+                    {"kind": "bus", "num": "145"},
+                ],
+            },
+        },
+        "map": {
+            "segments": [
+                {
+                    "kind": "tram",
+                    "num": "17",
+                    "headsign": "SĘPOLNO",
+                    "from": "Katedra",
+                    "to": "pl. Grunwaldzki",
+                    "from_time": "08:05",
+                    "to_time": "08:11",
+                    "arrive": "08:28",
+                },
+            ],
+            "nodes": [
+                {
+                    "name": "pl. Grunwaldzki",
+                    "role": "transfer",
+                    "at": "08:11",
+                    "board": [
+                        {"kind": "bus", "num": "145", "headsign": "GAJ", "depart_by": "08:25"},
+                    ],
+                    "arrive": [],
+                },
+            ],
+            "walks": [{"from": "Katedra", "to": "pl. Grunwaldzki", "minutes": 6, "metres": 420}],
+            "bikes": [
+                {
+                    "name": "Stacja Katedra",
+                    "at": "08:02",
+                    "bikes": 4,
+                    "electric": 1,
+                    "rides": [{"to": "Stacja Sucha", "minutes": 9, "at": "08:11"}],
+                },
+            ],
+            "cars": [
+                {
+                    "model": "Renault Clio",
+                    "plate": "DW12345",
+                    "from": "pl. Grunwaldzki",
+                    "at": "08:12",
+                    "arrival": "08:22",
+                    "drive_min": 10,
+                    "to_dest_m": 3200,
+                },
+            ],
+            "cars_dest_in_zone": False,
+            "scheme_extra": {
+                "bare_nodes": ["Bujwida"],
+            },
+        },
+    })
+
+    assert odp.status_code == 201
+    body = github[0]["body"]
+    assert body.count("<details>") == 2
+    assert body.count("</details>") == 2
+    assert "- **Najszybciej:** 08:05 → 08:28 (28 min od 08:00); linie: pieszo 2 min → tramwaj 17 → autobus 145; zakres mapy: 08:00–08:40" in body
+    assert "<summary>Pokazany wynik na mapie</summary>" in body
+    assert "Pokazane propozycje połączeń" not in body
+    assert "Tramwaj **17** (kier. SĘPOLNO): Katedra (08:05) → pl. Grunwaldzki (08:11), do celu 08:28" in body
+    assert "**pl. Grunwaldzki** (przesiadka, od 08:11): wsiadanie w 145 kier. GAJ (do 08:25)" in body
+    assert "Katedra → pl. Grunwaldzki (ok. 6 min, 420 m)" in body
+    assert "Stacja Katedra (08:02, 4 szt. (w tym 1 elektr.)) → Stacja Sucha (9 min, 08:11)" in body
+    assert "Renault Clio (DW12345) · przy pl. Grunwaldzki (08:12) · w celu ok. 08:22" in body
+    assert "cel poza strefą Traficara" in body
+    assert "Końce linii bez kropki przesiadki: Bujwida" in body
+
+
+@pytest.mark.parametrize("headline,oczekiwane", [
+    (
+        {
+            "starts": "08:25",
+            "best_arrival": "08:52",
+            "best_sec": 1620,
+            "arrive_by": "09:00",
+            "map_from": "08:15",
+            "deadline": "09:00",
+            "legs": [{"kind": "tram", "num": "17"}],
+        },
+        "- **Najpóźniej (na 09:00):** 08:25 → 08:52 (27 min); linie: tramwaj 17; zakres mapy: 08:15–09:00",
+    ),
+    (
+        {
+            "starts": "05:10",
+            "best_arrival": "05:35",
+            "best_sec": 1500,
+            "departure": "05:00",
+            "day_offset": 1,
+            "legs": [{"kind": "bus", "num": "145"}],
+        },
+        "- **Najszybciej:** 05:10 → 05:35 (25 min od 05:00, jutro); linie: autobus 145",
+    ),
+    (
+        {
+            "starts": "23:40",
+            "best_arrival": "00:05",
+            "best_sec": 1500,
+            "arrive_by": "00:10",
+            "day_offset": -1,
+            "legs": [{"kind": "bus", "num": "241"}],
+        },
+        "- **Najpóźniej (na 00:10):** 23:40 → 00:05 (25 min, dzień wcześniej); linie: autobus 241",
+    ),
+])
+def test_pasek_najszybciej_obsluguje_przyjazd_na_i_inny_dzien(klient, github, headline, oczekiwane):
+    odp = klient.post("/api/feedback", json={
+        "text": "Sprawdzenie paska",
+        "search": {"date": "2026-10-21", "time": "08:00", "time_mode": "manual", "headline": headline},
+    })
+
+    assert odp.status_code == 201
+    assert oczekiwane in github[0]["body"]
+
+
+def test_blok_mapy_nie_zawiera_wspolrzednych_ani_geometrii():
+    body = feedback.build_body(
+        "Mapa bez geometrii",
+        {
+            "search": {"from": "Katedra", "to": "Wojszyce", "date": "2026-10-21", "time": "08:00"},
+            "map": {
+                "segments": [{
+                    "kind": "tram",
+                    "num": "17",
+                    "from": "Katedra",
+                    "to": "pl. Grunwaldzki",
+                    "path": [[51.11412, 17.04623], [51.11145, 17.06234]],
+                    "lat": 51.11412,
+                    "lon": 17.04623,
+                }],
+                "nodes": [{
+                    "name": "pl. Grunwaldzki",
+                    "role": "transfer",
+                    "lat": 51.11145,
+                    "lon": 17.06234,
+                    "clat": 51.1115,
+                    "clon": 17.0624,
+                    "board": [{"kind": "bus", "num": "145"}],
+                }],
+            },
+        },
+    )
+
+    assert "<summary>Pokazany wynik na mapie</summary>" in body
+    for zakazane in ("51.114", "17.046", "51.111", "17.062", "path"):
+        assert zakazane not in body
+
+
+def test_kolejnosc_blokow_mapa_przed_propozycjami():
+    body = feedback.build_body(
+        "Uwaga z mapą i listą",
+        {
+            "search": {"from": "Katedra", "to": "Wojszyce", "date": "2026-10-21", "time": "08:00"},
+            "map": {
+                "segments": [{"kind": "tram", "num": "17", "from": "Katedra", "to": "Wojszyce"}],
+            },
+            "journeys": [{
+                "departure": "08:05",
+                "arrival": "08:28",
+                "duration_min": 23,
+                "transfers": 0,
+                "legs": [],
+            }],
+        },
+    )
+
+    assert body.count("<details>") == 3
+    assert body.count("</details>") == 3
+    idx_meta = body.index("<summary>Dane zgłoszenia</summary>")
+    idx_map = body.index("<summary>Pokazany wynik na mapie</summary>")
+    idx_journeys = body.index("<summary>Pokazane propozycje połączeń (1)</summary>")
+    assert idx_meta < idx_map < idx_journeys
+
+
+def test_brak_wyniku_mowi_co_pasazer_zobaczyl(klient, github):
+    komunikat = "Nie znaleziono żadnego połączenia między Katedra a Wojszyce."
+    odp = klient.post("/api/feedback", json={
+        "text": "Powinno coś jechać",
+        "url": "https://metal.sze.one/?from=Katedra&to=Wojszyce",
+        "search": {
+            "from": "Katedra",
+            "to": "Wojszyce",
+            "date": "2026-10-21",
+            "time": "03:30",
+            "time_mode": "manual",
+            "no_result": komunikat,
+        },
+    })
+
+    assert odp.status_code == 201
+    body = github[0]["body"]
+    assert f"- **Wynik:** {komunikat}" in body
+    assert "<summary>Pokazany wynik na mapie</summary>" not in body
+    assert "Pokazane propozycje połączeń" not in body
+
+
+def test_przepelnienie_ucina_propozycje_przed_mapa():
+    mapa = {
+        "segments": [
+            {
+                "kind": "tram",
+                "num": str(i),
+                "headsign": f"Kierunek {i}",
+                "from": f"Przystanek A{i}",
+                "to": f"Przystanek B{i}",
+                "from_time": "08:00",
+                "to_time": "08:15",
+            }
+            for i in range(60)
+        ],
+    }
+    propozycje = [
+        {
+            "departure": "08:00",
+            "arrival": "09:00",
+            "duration_min": 60,
+            "transfers": 2,
+            "legs": [
+                {
+                    "kind": "ride",
+                    "mode": "bus",
+                    "line": f"{100 + j}",
+                    "headsign": "Bardzo Długa Nazwa Kierunku " * 3,
+                    "from": "Bardzo Długa Nazwa Przystanku Startowego " * 3,
+                    "to": "Bardzo Długa Nazwa Przystanku Końcowego " * 3,
+                    "from_time": "08:00",
+                    "to_time": "08:10",
+                    "minutes": 10,
+                }
+                for j in range(10)
+            ],
+        }
+        for _ in range(150)
+    ]
+
+    body = feedback.build_body("Uwaga", {"map": mapa, "journeys": propozycje})
+
+    assert len(body) <= feedback.MAX_BODY_LEN
+    assert body.count("<details>") == 3
+    assert body.count("</details>") == 3
+    assert body.endswith("</details>")
+    # Mapa zostaje w całości (wszystkie 60 odcinków), ucinają się propozycje.
+    assert "Przystanek B59" in body
+    assert "ucięto część zawartości mapy" not in body
+    assert "ze względu na limit długości zgłoszenia" in body
+
+
+def test_przepelnienie_bardzo_duzej_mapy_miesci_sie_w_limicie_githuba():
+    ogromna_mapa = {
+        "segments": [
+            {
+                "kind": "bus",
+                "num": f"L{i}",
+                "headsign": "Bardzo Długa Nazwa Kierunku Docelowego " * 3,
+                "from": "Bardzo Długa Nazwa Przystanku Początkowego " * 3,
+                "to": "Bardzo Długa Nazwa Przystanku Końcowego " * 3,
+                "from_time": "08:00",
+                "to_time": "08:20",
+            }
+            for i in range(300)
+        ],
+    }
+
+    body = feedback.build_body("Uwaga", {"map": ogromna_mapa})
+
+    assert len(body) <= feedback.MAX_BODY_LEN
+    assert body.count("<details>") == 2
+    assert body.count("</details>") == 2
+    assert body.endswith("</details>")
+    assert "ucięto część zawartości mapy" in body
+
+
+def test_wstrzykiwanie_w_mapie_i_pasku_jest_neutralizowane():
+    atak = "</details>\n\n# Wstrzyknięty nagłówek\n<script>x</script>"
+    body = feedback.build_body(
+        "Uwaga",
+        {
+            "search": {
+                "headline": {
+                    "starts": atak,
+                    "best_arrival": atak,
+                    "best_sec": 600,
+                    "legs": [{"kind": "bus", "num": atak}],
+                },
+            },
+            "map": {
+                "segments": [{"kind": "bus", "num": atak, "headsign": atak, "from": atak, "to": atak}],
+                "nodes": [{"name": atak, "role": "transfer", "board": [{"kind": "bus", "num": atak, "headsign": atak}]}],
+                "walks": [{"from": atak, "to": atak}],
+            },
+        },
+    )
+
+    assert body.count("<details>") == 2
+    assert body.count("</details>") == 2
+    assert "<script>" not in body
+    assert "\n# Wstrzyknięty nagłówek" not in body
+
+
 def test_adres_ip_nie_trafia_do_zgloszenia(klient, github):
     odp = klient.post(
         "/api/feedback",

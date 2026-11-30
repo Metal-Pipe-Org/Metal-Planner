@@ -287,7 +287,169 @@ def test_odznaczony_checkbox_nie_wysyla_danych_wyszukiwania(przegladarka, adres)
         assert len(wyslane) == 1
         assert "url" not in wyslane[0]
         assert "search" not in wyslane[0]
+        assert "map" not in wyslane[0]
         assert "journeys" not in wyslane[0]
+    finally:
+        context.close()
+
+
+ODPOWIEDZ_MAPA_BEZ_PROPOZYCJI = {
+    "stage": "map",
+    "start": "Katedra",
+    "end": "Wojszyce",
+    "departure": "08:00",
+    "starts": "08:05",
+    "best_arrival": "08:28",
+    "best_sec": 1680,
+    "ride_sec": 1380,
+    "map_from": "08:00",
+    "deadline": "08:40",
+    "limit_sec": 2400,
+    "deadline_sec": 31200,
+    "day_offset": 0,
+    "fastest": {
+        "legs": [
+            {"kind": "tram", "num": "17", "minutes": 6},
+            {"kind": "bus", "num": "145", "minutes": 13},
+        ],
+    },
+    "segments": [
+        {
+            "path": [[51.11412, 17.04623], [51.11145, 17.06234]],
+            "num": "17",
+            "kind": "tram",
+            "w": 1.0,
+            "stops_n": ["Katedra", "pl. Grunwaldzki"],
+            "stops_t": [[51.11412, 17.04623, 29100], [51.11145, 17.06234, 29460]],
+            "arrive": 30480,
+        },
+        {
+            "path": [[51.11145, 17.06234], [51.06912, 17.05123]],
+            "num": "145",
+            "kind": "bus",
+            "w": 1.0,
+            "stops_n": ["pl. Grunwaldzki", "Wojszyce"],
+            "stops_t": [[51.11145, 17.06234, 29700], [51.06912, 17.05123, 30480]],
+            "arrive": 30480,
+        },
+    ],
+    "nodes": [
+        {
+            "name": "pl. Grunwaldzki",
+            "place": "pl. Grunwaldzki",
+            "lat": 51.11145,
+            "lon": 17.06234,
+            "clat": 51.1115,
+            "clon": 17.0624,
+            "sec": 29460,
+            "w": 1.0,
+            "lines": [
+                {"num": "17", "kind": "tram", "headsign": "SĘPOLNO", "flow": "end", "arrive": 29460},
+                {"num": "145", "kind": "bus", "headsign": "GAJ", "flow": "start", "depart_by": 30000},
+            ],
+        },
+    ],
+    "scheme": {
+        "nodes": [
+            {"id": 0, "role": "start", "place": "Katedra"},
+            {"id": 1, "role": "stop", "place": "pl. Grunwaldzki"},
+            {"id": 2, "role": "end", "place": "Wojszyce"},
+        ],
+        "edges": [],
+        "walks": [{"from": 0, "to": 1}],
+        "pairs": [{"from": 0, "to": 1, "min": 6, "m": 420}],
+    },
+    "journeys": [],
+}
+
+
+def test_wylaczone_propozycje_tras_wysylaja_pasek_i_mape_bez_wspolrzednych(przegladarka, adres):
+    wyslane = []
+
+    def handler(route):
+        wyslane.append(json.loads(route.request.post_data))
+        route.fulfill(
+            status=201,
+            content_type="application/json",
+            body=json.dumps({
+                "number": 127,
+                "url": "https://github.com/Metal-Pipe-Org/Metal-Planner/issues/127",
+            }),
+        )
+
+    context, page = _strona(przegladarka, handler, flow_response=ODPOWIEDZ_MAPA_BEZ_PROPOZYCJI)
+    try:
+        # Wyłączamy „Propozycje tras” w zapisanych ustawieniach przed wejściem na wyszukiwanie.
+        page.add_init_script("localStorage.setItem('metal-planner:settings', JSON.stringify({'routes-on': false}));")
+        page.goto(f"{adres}?from=Katedra&to=Wojszyce")
+        page.wait_for_selector("#time-headline", state="visible")
+
+        _otworz_formularz(page)
+        page.fill("#feedback-text", "Zgłoszenie przy wyłączonych propozycjach tras")
+        page.click("#feedback-submit")
+        page.wait_for_selector("#feedback-thanks", state="visible")
+
+        assert len(wyslane) == 1
+        dane = wyslane[0]
+        assert dane["search"]["filters"]["routes"] is False
+        assert "journeys" not in dane
+        # Pasek „Najszybciej…” obecny mimo wyłączonej listy propozycji.
+        headline = dane["search"]["headline"]
+        assert headline["starts"] == "08:05"
+        assert headline["best_arrival"] == "08:28"
+        assert headline["map_from"] == "08:00"
+        assert headline["deadline"] == "08:40"
+        assert [l["num"] for l in headline["legs"]] == ["17", "145"]
+        # Mapa zawiera linie (z kierunkiem z węzła), węzły i przejścia piesze, bez geometrii i współrzędnych.
+        mapa = dane["map"]
+        assert len(mapa["segments"]) == 2
+        assert mapa["segments"][0]["headsign"] == "SĘPOLNO"
+        assert mapa["segments"][0]["from"] == "Katedra"
+        assert mapa["segments"][0]["to"] == "pl. Grunwaldzki"
+        assert mapa["segments"][0]["from_time"] == "8:05"
+        assert mapa["nodes"][0]["name"] == "pl. Grunwaldzki"
+        assert mapa["walks"][0] == {"from": "Katedra", "to": "pl. Grunwaldzki", "minutes": 6, "metres": 420}
+        mapa_json = json.dumps(mapa)
+        for zakazane in ("path", "51.114", "17.046", "51.111", "17.062"):
+            assert zakazane not in mapa_json
+    finally:
+        context.close()
+
+
+def test_brak_wyniku_wysyla_komunikat_ktory_zobaczyl_pasazer(przegladarka, adres):
+    wyslane = []
+
+    def handler(route):
+        wyslane.append(json.loads(route.request.post_data))
+        route.fulfill(
+            status=201,
+            content_type="application/json",
+            body=json.dumps({
+                "number": 128,
+                "url": "https://github.com/Metal-Pipe-Org/Metal-Planner/issues/128",
+            }),
+        )
+
+    context, page = _strona(
+        przegladarka,
+        handler,
+        flow_response={"error": "Nie znaleziono żadnego połączenia."},
+    )
+    try:
+        page.goto(f"{adres}?from=Katedra&to=Wojszyce")
+        page.wait_for_selector(".notice.error", state="visible")
+
+        _otworz_formularz(page)
+        page.fill("#feedback-text", "Czemu nic nie znalazło?")
+        page.click("#feedback-submit")
+        page.wait_for_selector("#feedback-thanks", state="visible")
+
+        assert len(wyslane) == 1
+        dane = wyslane[0]
+        assert dane["search"]["no_result"] == "Nie znaleziono żadnego połączenia."
+        assert "headline" not in dane["search"]
+        assert "map" not in dane
+        assert "journeys" not in dane
     finally:
         context.close()
 

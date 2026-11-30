@@ -7760,9 +7760,216 @@ function serializeLegForFeedback(leg) {
     return out;
 }
 
+/** Pasek „Najszybciej…" w zwięzłej formie do zgłoszenia (#581) - działa także
+    przy wyłączonej liście propozycji tras. */
+function serializeHeadlineForFeedback(flow) {
+    if (!flow || typeof flow.best_sec !== 'number') return null;
+    const rawLegs = (flow.fastest && Array.isArray(flow.fastest.legs)) ? flow.fastest.legs : [];
+    const legs = [];
+    rawLegs.forEach((leg, i) => {
+        if (leg.kind === 'walk') {
+            if (i === 0 || i === rawLegs.length - 1) {
+                legs.push({kind: 'walk', minutes: leg.minutes});
+            }
+            return;
+        }
+        legs.push({kind: leg.kind || '', num: leg.num || leg.line || ''});
+    });
+    const out = {
+        starts: flow.starts || '',
+        best_arrival: flow.best_arrival || '',
+        best_sec: flow.best_sec,
+        departure: flow.departure || '',
+        legs,
+    };
+    if (typeof flow.ride_sec === 'number') out.ride_sec = flow.ride_sec;
+    if (flow.arrive_by) out.arrive_by = flow.arrive_by;
+    if (typeof flow.day_offset === 'number' && flow.day_offset !== 0) out.day_offset = flow.day_offset;
+    if (flow.map_from) out.map_from = flow.map_from;
+    if (flow.deadline) out.deadline = flow.deadline;
+    return out;
+}
+
+/** Zawartość pokazanej mapy bez geometrii (`path`) i bez współrzędnych (#581):
+    linie z odcinkami i godzinami, węzły przesiadkowe, przejścia piesze,
+    rowery, auta oraz ewentualne dodatki ze schematu blokowego. */
+function serializeMapForFeedback(flow) {
+    if (!flow) return null;
+    const rawSegments = Array.isArray(flow.segments) ? flow.segments : [];
+    const rawNodes = Array.isArray(flow.nodes) ? flow.nodes : [];
+    const rawBikes = bikesOn && Array.isArray(flow.bike_places) ? flow.bike_places : [];
+    const rawCars = carsOn && Array.isArray(flow.cars) ? flow.cars : [];
+    const scheme = flow.scheme && typeof flow.scheme === 'object' ? flow.scheme : null;
+
+    if (!rawSegments.length && !rawNodes.length && !rawBikes.length && !rawCars.length && !scheme) {
+        return null;
+    }
+
+    // Kawałki mapy nie niosą kierunku (headsign) wprost - bierzemy go z węzłów.
+    const headByPlaceLine = new Map();
+    const headByLine = new Map();
+    for (const n of rawNodes) {
+        const place = n.place || n.name || '';
+        for (const l of (n.lines || [])) {
+            if (!l.headsign) continue;
+            const lineKey = `${l.kind || ''}|${l.num || ''}`;
+            if (place) headByPlaceLine.set(`${place}|${lineKey}`, l.headsign);
+            if (!headByLine.has(lineKey)) headByLine.set(lineKey, l.headsign);
+        }
+    }
+
+    const segments = rawSegments.map(s => {
+        const stopsN = Array.isArray(s.stops_n) ? s.stops_n : [];
+        const stopsT = Array.isArray(s.stops_t) ? s.stops_t : [];
+        const from = stopsN.length ? stopsN[0] : '';
+        const to = stopsN.length > 1 ? stopsN[stopsN.length - 1] : '';
+        const fromSec = stopsT.length && Array.isArray(stopsT[0]) ? stopsT[0][2] : null;
+        const toSec = stopsT.length > 1 && Array.isArray(stopsT[stopsT.length - 1])
+            ? stopsT[stopsT.length - 1][2] : null;
+        const lineKey = `${s.kind || ''}|${s.num || ''}`;
+        const headsign = s.headsign
+            || (from && headByPlaceLine.get(`${from}|${lineKey}`))
+            || (to && headByPlaceLine.get(`${to}|${lineKey}`))
+            || headByLine.get(lineKey) || '';
+        const item = {
+            kind: s.kind || '',
+            num: s.num || '',
+            headsign,
+            from,
+            to,
+        };
+        if (typeof fromSec === 'number') item.from_time = fmtClock(fromSec);
+        if (typeof toSec === 'number') item.to_time = fmtClock(toSec);
+        if (typeof s.arrive === 'number') item.arrive = fmtClock(s.arrive);
+        return item;
+    });
+
+    const nodes = rawNodes.map(n => ({
+        name: n.name || n.place || '',
+        role: n.start ? 'start' : n.end ? 'end' : 'transfer',
+        at: typeof n.sec === 'number' ? fmtClock(n.sec) : '',
+        board: (n.lines || [])
+            .filter(l => l.flow === 'start' || l.flow === 'through')
+            .map(l => ({
+                kind: l.kind || '',
+                num: l.num || '',
+                headsign: l.headsign || '',
+                depart_by: typeof l.depart_by === 'number' ? fmtClock(l.depart_by) : '',
+            })),
+        arrive: (n.lines || [])
+            .filter(l => l.flow === 'end')
+            .map(l => ({
+                kind: l.kind || '',
+                num: l.num || '',
+                headsign: l.headsign || '',
+                at: typeof l.arrive === 'number' ? fmtClock(l.arrive) : '',
+            })),
+    }));
+
+    const schemeNodeName = new Map();
+    if (scheme && Array.isArray(scheme.nodes)) {
+        for (const sn of scheme.nodes) {
+            const label = sn.role === 'start' ? (sn.place || flow.start || 'Start')
+                : sn.role === 'end' ? (sn.place || flow.end || 'Cel')
+                : (sn.place || '');
+            schemeNodeName.set(sn.id, label);
+        }
+    }
+
+    const walks = [];
+    const seenWalk = new Set();
+    const pushWalk = (from, to, minutes, metres) => {
+        if (!from || !to || from === to) return;
+        const key = `${from}→${to}`;
+        if (seenWalk.has(key)) return;
+        seenWalk.add(key);
+        const w = {from, to};
+        if (typeof minutes === 'number') w.minutes = minutes;
+        if (typeof metres === 'number') w.metres = metres;
+        walks.push(w);
+    };
+    if (scheme) {
+        for (const p of (scheme.pairs || [])) {
+            if (p.why === 'bike') continue;
+            pushWalk(schemeNodeName.get(p.from), schemeNodeName.get(p.to), p.min, p.m);
+        }
+        for (const w of (scheme.walks || [])) {
+            pushWalk(schemeNodeName.get(w.from), schemeNodeName.get(w.to));
+        }
+    }
+
+    const bikes = rawBikes.map(p => ({
+        name: p.name || '',
+        from: p.from && p.from !== p.name ? p.from : '',
+        at: typeof p.at === 'number' ? fmtClock(p.at) : '',
+        bikes: typeof p.bikes === 'number' ? p.bikes : null,
+        electric: typeof p.electric === 'number' ? p.electric : null,
+        rides: (p.rides || []).map(r => ({
+            to: r.name || '',
+            minutes: typeof r.sec === 'number' ? Math.round(r.sec / 60) : null,
+            at: typeof r.at === 'number' ? fmtClock(r.at) : '',
+        })),
+    }));
+
+    const cars = rawCars.map(c => ({
+        model: c.model || '',
+        plate: c.plate || '',
+        from: c.from || '',
+        at: typeof c.at === 'number' ? fmtClock(c.at) : '',
+        arrival: typeof c.arrival === 'number' ? fmtClock(c.arrival) : '',
+        drive_min: typeof c.drive_sec === 'number' ? Math.round(c.drive_sec / 60) : null,
+        to_dest_m: typeof c.to_dest_m === 'number' ? Math.round(c.to_dest_m) : null,
+    }));
+
+    const out = {};
+    if (segments.length) out.segments = segments;
+    if (nodes.length) out.nodes = nodes;
+    if (walks.length) out.walks = walks;
+    if (bikes.length) out.bikes = bikes;
+    if (cars.length) {
+        out.cars = cars;
+        if (flow.cars_dest_in_zone === false) out.cars_dest_in_zone = false;
+    }
+
+    // Jeśli schemat blokowy jest włączony i pokazuje coś ponad mapę, dokładamy tylko tę różnicę.
+    if (scheme && setting('scheme-on')) {
+        const segKeys = new Set(segments.map(s => `${s.from}|${s.to}|${s.kind}|${s.num}`));
+        const extraEdges = [];
+        for (const e of (scheme.edges || [])) {
+            const from = schemeNodeName.get(e.from) || '';
+            const to = schemeNodeName.get(e.to) || '';
+            for (const l of (e.lines || [])) {
+                const key = `${from}|${to}|${l.kind || ''}|${l.num || ''}`;
+                if (!segKeys.has(key)) {
+                    extraEdges.push({from, to, kind: l.kind || '', num: l.num || ''});
+                }
+            }
+        }
+        const bareNodes = (scheme.nodes || [])
+            .filter(sn => sn.bare && sn.place)
+            .map(sn => sn.place);
+        const bikePairs = (scheme.pairs || [])
+            .filter(p => p.why === 'bike')
+            .map(p => ({
+                from: schemeNodeName.get(p.from) || p.station || '',
+                to: schemeNodeName.get(p.to) || p.station_to || '',
+                minutes: p.min,
+            }));
+        if (extraEdges.length || bareNodes.length || bikePairs.length) {
+            out.scheme_extra = {};
+            if (extraEdges.length) out.scheme_extra.edges = extraEdges;
+            if (bareNodes.length) out.scheme_extra.bare_nodes = bareNodes;
+            if (bikePairs.length) out.scheme_extra.bikes = bikePairs;
+        }
+    }
+
+    return Object.keys(out).length ? out : null;
+}
+
 /** Pełny stan wyszukiwania dla formularza uwag (#581) - osobno od linku, który
     celowo pomija m.in. „teraz", filtry, tryb z pokładu i pozycję z ◎. */
 collectSearchFeedback = () => {
+    const routesEnabled = !$('routes-on') || $('routes-on').checked;
     const search = {
         time: $('time').value,
         date: $('date').value,
@@ -7774,7 +7981,7 @@ collectSearchFeedback = () => {
             traficar: Boolean(carsOn),
             car_vans: Boolean($('car-vans') && $('car-vans').checked),
             trains: Boolean(trainsOn),
-            routes: Boolean(!$('routes-on') || $('routes-on').checked),
+            routes: Boolean(routesEnabled),
             walking: Boolean(!$('walking') || $('walking').checked),
             arrive_by: Boolean(arriveBy && !onboardOn),
         },
@@ -7835,8 +8042,21 @@ collectSearchFeedback = () => {
         search.view = {screen: 'search'};
     }
 
+    const activeFlow = lastFlow || headlineFlow;
+    const headline = serializeHeadlineForFeedback(activeFlow);
+    const mapData = serializeMapForFeedback(lastFlow);
+    if (headline) {
+        search.headline = headline;
+    } else if (!mapData && !journeys.length) {
+        const noticeEl = resultsBox && resultsBox.querySelector('.notice.error p, .notice p');
+        if (noticeEl && noticeEl.textContent.trim()) {
+            search.no_result = noticeEl.textContent.trim();
+        }
+    }
+
     const result = {search};
-    if (journeys.length) {
+    if (mapData) result.map = mapData;
+    if (routesEnabled && journeys.length) {
         result.journeys = journeys.map((j, i) => ({
             departure: j.departure || '',
             arrival: j.arrival || '',
