@@ -2777,10 +2777,16 @@ def plan_flow_stages(start_query, end_query, when=None,
             report_dep_sec = dep_sec = chosen_map["map_from"]
         earliest, _, _ = _forward(day, source_stops, dep_sec, deadline)
         profile = _target_profile(day, target_set, dep_sec, deadline)
-        # Rower i Traficar na tych samych zasadach co ruchy - tylko przy
-        # pytaniu o dziś (stan stojaków i aut jest żywy).
+        # Chwila rzeczywistego wyjścia z punktu startowego - o tym, czy dane
+        # na żywo (stojaki WRM, auta Traficara) mówią prawdę, decyduje kiedy
+        # pasażer naprawdę wychodzi, a nie dzień wpisany w formularzu (np.
+        # „być na" po północy z wyjściem jeszcze dziś wieczorem, #540).
+        depart_at = (datetime.combine(when.date(), datetime.min.time())
+                     + timedelta(days=day_offset, seconds=report_dep_sec))
+        # Rower i Traficar na tych samych zasadach co ruchy - tylko gdy wyjście
+        # jest dziś (stan stojaków jest żywy).
         bike_moves = []
-        live_today = day_offset == 0 and when.date() == date.today()
+        live_today = depart_at.date() == date.today()
         if live_today and use_bikes:
             # Rower to osobne opcje obok komunikacji, nie zamiast niej: także
             # trochę wolniejsza, ale realna jazda (pasażer lubi rower).
@@ -2979,8 +2985,7 @@ def plan_flow_stages(start_query, end_query, when=None,
         # zgadywaniem podanym jako fakt. `live` w odpowiedzi mówi to wprost,
         # żeby zero propozycji z tego powodu nie wyglądało jak zero z powodu
         # milczącego kanału operatora.
-        bikes_live = (use_bikes and with_journeys and day_offset == 0
-                      and when.date() == date.today())
+        bikes_live = use_bikes and with_journeys and live_today
 
         def extras():
             """Wszystko, co stoi na danych na żywo (rowery WRM, auta
@@ -3043,9 +3048,7 @@ def plan_flow_stages(start_query, end_query, when=None,
             for stop, at in _drawn_reach(kept, ranges).items():
                 if at < reach.get(stop, INF):
                     reach[stop] = at
-            searched_at = (datetime.combine(when.date(), datetime.min.time())
-                           + timedelta(days=day_offset, seconds=report_dep_sec))
-            cars_ahead_sec = int((searched_at - datetime.now()).total_seconds())
+            cars_ahead_sec = int((depart_at - datetime.now()).total_seconds())
             # Pozycje aut są z teraz, więc tak samo mało mówią o dniu
             # sprzed doby, jak o dniu za dobę.
             cars_beyond = (car_horizon_h is not None
@@ -3127,7 +3130,7 @@ def plan_flow_stages(start_query, end_query, when=None,
             # rowerów.
             bike_places = bikes.map_places(
                 day, drawn_arrivals, drawn_onward, target_set, bike_count,
-                live=day_offset == 0 and when.date() == date.today(),
+                live=live_today,
                 electric=bike_electric, regular=bike_regular,
                 ride_mps=bike_mps, overhead_sec=bike_overhead)
             # Rower ze schematu ma swoją kropkę na mapie, także gdy mapa
@@ -3194,7 +3197,7 @@ def plan_flow_stages(start_query, end_query, when=None,
                 # dzień kropki stacji zostają, ale stan stojaka jest nieznany -
                 # front ma to napisać, a nie pokazać wczorajszą liczbę jako
                 # dzisiejszą.
-                "bike_places_live": day_offset == 0 and when.date() == date.today(),
+                "bike_places_live": live_today,
                 # Schemat nowej mapy jeszcze raz, z autami z tej odpowiedzi.
                 **({"scheme": live_scheme} if live_scheme is not None else {}),
                 # Stan warstwy rowerowej - tylko gdy o nią pytano (i jest

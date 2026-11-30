@@ -229,6 +229,70 @@ def test_po_polnocy_gdy_wieczorny_juz_odjechal_mowi_to_wprost(monkeypatch):
     assert result["error"] == "Na przyjazd do 00:20 nie zdążysz już żadnym połączeniem."
 
 
+def _zywe_rowery_i_auto(monkeypatch, day):
+    import bikes
+    import traficar
+
+    s_lat, s_lon = day.stop_coords["S"]
+    e_lat, e_lon = day.stop_coords["E"]
+    stacje = [
+        {"id": "st_s", "name": "Stacja S", "lat": s_lat, "lon": s_lon,
+         "bikes": 3, "electric": 0, "docks": 10, "renting": True, "returning": True},
+        {"id": "st_e", "name": "Stacja E", "lat": e_lat, "lon": e_lon,
+         "bikes": 1, "electric": 0, "docks": 10, "renting": True, "returning": True},
+    ]
+    auto = {"plate": "DW540AA", "model": "Renault Clio", "van": False,
+            "lat": s_lat, "lon": s_lon, "fuel": 80, "range": 300,
+            "where": "S", "ogarniam": []}
+    monkeypatch.setattr(bikes, "enabled", lambda: True)
+    monkeypatch.setattr(bikes, "stations", lambda: stacje)
+    monkeypatch.setattr(bikes, "free_bikes", lambda: [])
+    monkeypatch.setattr(traficar, "enabled", lambda: True)
+    monkeypatch.setattr(traficar, "car_list", lambda: [auto])
+    monkeypatch.setattr(traficar, "can_end_at", lambda lat, lon: True)
+
+
+def test_po_polnocy_przy_wyjsciu_dzis_wieczorem_sa_rowery_i_traficar(monkeypatch):
+    """#540: o 23:30 przyjazd na jutro 00:20 zaczyna się jeszcze dziś wieczorem,
+    więc stojaki WRM i auta Traficara są żywe tak jak przy zwykłym wyszukiwaniu."""
+    days = _dwie_doby(monkeypatch)
+    _teraz(monkeypatch, datetime(2026, 1, 5, 23, 30))
+    _zywe_rowery_i_auto(monkeypatch, days[datetime(2026, 1, 5).date()])
+
+    result = flow.plan_flow("S", "E", DZIEN.replace(minute=20),
+                            arrive_by=True, use_bikes=True)
+
+    assert result["starts"] == "23:50"
+    assert result["bike_places_live"] is True
+    assert result["bikes"]["live"] is True
+    assert result["bike_places"]
+    assert result["cars_beyond"] is False
+    assert [car["plate"] for car in result["cars"]] == ["DW540AA"]
+
+
+def test_po_polnocy_gdy_wyjscie_jest_juz_jutro_stojaki_nie_sa_zywe(monkeypatch):
+    """O 23:30 przyjazd na jutro 00:30 z wyjściem dopiero o 00:05 jutro:
+    stojaki WRM nie są z dzisiejszej doby, a auta Traficara dalej mieszczą się
+    w zasięgu godzinowym od teraz."""
+    import gtfs
+    days = {DZIEN.date(): make_day(PORANEK),
+            datetime(2026, 1, 5).date(): make_day(
+                _bus("w", "Autobus 3", [(12 * 60, 12 * 60 + 20)], base=0))}
+    monkeypatch.setattr(gtfs, "load_day", lambda d, trains=True: days[d])
+    _teraz(monkeypatch, datetime(2026, 1, 5, 23, 30))
+    _zywe_rowery_i_auto(monkeypatch, days[DZIEN.date()])
+
+    result = flow.plan_flow("S", "E", DZIEN.replace(minute=30),
+                            arrive_by=True, use_bikes=True)
+
+    assert result["starts"] == "00:05"
+    assert result["bike_places_live"] is False
+    assert result["bikes"]["live"] is False
+    assert result["cars_beyond"] is False
+    assert [car["plate"] for car in result["cars"]] == ["DW540AA"]
+
+
+
 def _kurs(trip_id, label, stops):
     """Jeden kurs: stops = [(przystanek, minuta po 8:00)]."""
     return {"trip_id": trip_id, "label": label,
