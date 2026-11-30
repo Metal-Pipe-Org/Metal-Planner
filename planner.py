@@ -36,21 +36,18 @@ TRANSFER_SEC = 60
 # Nocne linie zjeżdżają się w węźle i ruszają z niego tą samą minutą tą samą
 # ulicą, więc różnice na końcu bywają czystym zaokrągleniem dwóch rozkładów -
 # a wysiadanie z pojazdu, który sam dowozi do celu, kosztuje przejście na
-# inny peron i ryzyko utraty połączenia na całe pół godziny. Suwak w
-# Ustawieniach Developerskich (transfer_gain_sec w API).
+# inny peron i ryzyko utraty połączenia na całe pół godziny.
 TRANSFER_GAIN_SEC = 600
 # W jakim oknie w ogóle SZUKAMY wariantu bez przesiadki. Celowo niezależne
-# od progu: suwak rozstrzyga, który wariant jest proponowany jako najlepszy,
-# a nie który istnieje - przy progu 0 obie opcje mają dalej być widoczne.
-# Tyle, ile wynosi górny koniec suwaka.
+# od progu: próg rozstrzyga, który wariant jest proponowany jako najlepszy,
+# a nie który istnieje - obie opcje mają być widoczne.
 SEATED_HORIZON_SEC = 1800
 INF = float("inf")
 
 
-def plan_route(start_query, end_query, when=None, transfer_gain_sec=None):
+def plan_route(start_query, end_query, when=None):
     """Zwraca dict z trasą ('legs', czasy) albo z kluczem 'error'."""
     when = when or datetime.now()
-    gain_sec = TRANSFER_GAIN_SEC if transfer_gain_sec is None else int(transfer_gain_sec)
 
     try:
         day = gtfs.load_day(when.date())
@@ -74,7 +71,7 @@ def plan_route(start_query, end_query, when=None, transfer_gain_sec=None):
 
     # /api/plan oddaje JEDNĄ trasę, więc bierzemy wariant proponowany jako
     # najlepszy przy obecnym progu (pełen wachlarz jest w /api/flow).
-    legs = _variants(day, _reconstruct(day, journey, best_stop), gain_sec)[0]
+    legs = _variants(day, _reconstruct(day, journey, best_stop))[0]
     # Przyjazd bierzemy z samej trasy, nie z best_arr - w wariancie bez
     # przesiadki to może być świadomie oddana minuta czy dwie.
     arrival = _arrival_of(legs)
@@ -681,22 +678,22 @@ def _transfers(legs):
     return max(sum(1 for leg in legs if leg["kind"] == "ride") - 1, 0)
 
 
-def _journey_cost(legs, gain_sec):
+def _journey_cost(legs):
     """Przyjazd z karą za każdą przesiadkę - klucz wyboru wariantu
     "proponowany jako najlepszy". Sam przyjazd pokazujemy prawdziwy."""
-    return _arrival_of(legs) + _transfers(legs) * gain_sec
+    return _arrival_of(legs) + _transfers(legs) * TRANSFER_GAIN_SEC
 
 
-def _variants(day, legs, gain_sec, geo_db=None):
+def _variants(day, legs, geo_db=None):
     """Trasa w wariantach: tak jak wyszła ze skanu (najwcześniejszy przyjazd)
     i - jeśli jest co zdjąć - bez nieopłacalnych przesiadek. Obie zostają
     widoczne; kolejność mówi, którą przy obecnym progu uważamy za lepszą."""
     warianty = [legs]
     bez_przesiadki = _seated_legs(
-        day, legs, max(gain_sec, SEATED_HORIZON_SEC), geo_db)
+        day, legs, max(TRANSFER_GAIN_SEC, SEATED_HORIZON_SEC), geo_db)
     if bez_przesiadki is not None:
         warianty.append(bez_przesiadki)
-    warianty.sort(key=lambda w: (_journey_cost(w, gain_sec), _transfers(w)))
+    warianty.sort(key=lambda w: (_journey_cost(w), _transfers(w)))
     return warianty
 
 
@@ -1775,7 +1772,7 @@ def _drawn(chosen):
     return [inst for move in chosen for inst in [move["first"], *move["branches"]]]
 
 
-def _moves_map(day, source_stops, target_set, query_sec, best_arr, gain_sec,
+def _moves_map(day, source_stops, target_set, query_sec, best_arr,
                prefer=None, wider=0, exact=None, seated=None, arrive_by=None):
     """Ruchy do pokazania i mapa z nich narysowana: {kept, ranges, deadline,
     map_from, chosen, moves, anchor}; None, gdy nic się nie znalazło. `anchor`
@@ -1787,7 +1784,7 @@ def _moves_map(day, source_stops, target_set, query_sec, best_arr, gain_sec,
     `query_sec` (najpóźniejsze wyjście minus zapas, patrz plan_flow_stages) do
     tej godziny, a ruchy wybiera się po najpóźniejszym wyjściu (moves.py)."""
     allow = moves.reasonable_sec(best_arr, query_sec, wider)
-    forgive = int(min(MOVES_SEARCH_MAX_SEC, 2 * gain_sec + allow))
+    forgive = int(min(MOVES_SEARCH_MAX_SEC, 2 * TRANSFER_GAIN_SEC + allow))
     back = arrive_by is not None
     if back:
         start = query_sec
@@ -1808,7 +1805,7 @@ def _moves_map(day, source_stops, target_set, query_sec, best_arr, gain_sec,
 
     def class_cost(cls):
         when = -cls["dep"] if back else cls["arr"]
-        return when + gain_sec * (cls["key"][2] - 1)
+        return when + TRANSFER_GAIN_SEC * (cls["key"][2] - 1)
     catchable = [c for c in classes if back or c["dep"] >= query_sec] or classes
     best_cost = min(map(class_cost, catchable))
     near = [c for c in classes if class_cost(c) <= best_cost + allow]
@@ -1821,7 +1818,7 @@ def _moves_map(day, source_stops, target_set, query_sec, best_arr, gain_sec,
     origin_sec.update({stop: sec for stop, (_, sec)
                        in _origin_walk(day, source_stops).items()})
     chosen, hidden, has_safe, anchor = moves.choose(day, insts, query_sec, best_arr,
-                                                    gain_sec, wider, prefer, origin_sec,
+                                                    TRANSFER_GAIN_SEC, wider, prefer, origin_sec,
                                                     exact, back)
     if not chosen:
         return None
@@ -1830,7 +1827,7 @@ def _moves_map(day, source_stops, target_set, query_sec, best_arr, gain_sec,
     if not wider and not has_safe:
         return _moves_map(day, source_stops, target_set, query_sec,
                           best_arr + forgive if back else best_arr,
-                          gain_sec, prefer, wider=2, exact=exact, seated=seated,
+                          prefer, wider=2, exact=exact, seated=seated,
                           arrive_by=arrive_by)
     # Rysuje się jeden egzemplarz na ruch (pierwszy, na który zdążysz): zbitka
     # linii jednego ruchu to jeden ruch, a nie osobne nitki.
@@ -2029,7 +2026,7 @@ def _bike_accept(day, chosen_map, near_start, foot, kinds=(True, True)):
     return accept
 
 
-def _bike_moves(day, chosen_map, candidates, gain_sec, deadline, cost_limit=None,
+def _bike_moves(day, chosen_map, candidates, deadline, cost_limit=None,
                 back=False):
     """Podróże z rowerem do narysowania obok ruchów komunikacji: w granicach
     rozsądku wobec najlepszego ruchu (`deadline`), z rowerem gdziekolwiek
@@ -2065,14 +2062,14 @@ def _bike_moves(day, chosen_map, candidates, gain_sec, deadline, cost_limit=None
                 "n": vehicles, "walk": walk, "source": source, "back": back}
         if back and inst["arr"] > deadline:
             continue
-        if moves.cost(inst, gain_sec) - moves.WALK_EXTRA * walk > \
+        if moves.cost(inst, TRANSFER_GAIN_SEC) - moves.WALK_EXTRA * walk > \
                 (deadline if cost_limit is None else cost_limit):
             continue
         options.append((inst, journey, pairs))
     kept = [(inst, journey, pairs) for inst, journey, pairs in options
             if not any(other["source"] == inst["source"] and moves.dominates(other, inst)
                        for other, _, _ in options)]
-    kept.sort(key=lambda item: moves.cost(item[0], gain_sec))
+    kept.sort(key=lambda item: moves.cost(item[0], TRANSFER_GAIN_SEC))
     if not kept:
         return []
     picked = _drawn(chosen_map["moves"])
@@ -2398,7 +2395,7 @@ def _summarize_journey(legs, rides, arrival, dep_sec, start_sec=None):
 
 def plan_flow_stages(start_query, end_query, when=None,
                      start_point=None, end_point=None,
-                     car_count=None, journey_limit=None, transfer_gain_sec=None,
+                     car_count=None, journey_limit=None,
                      use_bikes=False, bike_count=None, car_vans=False,
                      walking=True, scheme_extra=0,
                      bike_electric=True, bike_regular=True,
@@ -2590,7 +2587,6 @@ def plan_flow_stages(start_query, end_query, when=None,
     # swoim kursem - dalej nim jedzie bez zapasu, a na każdy inny pojazd
     # się przesiada (patrz _board_buffer).
     seated = ride["trip"] if ride else None
-    gain_sec = TRANSFER_GAIN_SEC if transfer_gain_sec is None else int(transfer_gain_sec)
 
     # Tryb „być na": wyszukiwanie rusza z najpóźniejszego wyjścia, które
     # jeszcze dowozi na godzinę z formularza - dalej wszystko jak przy
@@ -2711,13 +2707,13 @@ def plan_flow_stages(start_query, end_query, when=None,
             # „wyjściu o" sięga za najszybszy przyjazd (patrz _moves_map).
             dep_sec = max(0, earliest_exit or 0, dep_sec - int(min(
                 MOVES_SEARCH_MAX_SEC,
-                2 * gain_sec + moves.reasonable_sec(best_arr, dep_sec))))
+                2 * TRANSFER_GAIN_SEC + moves.reasonable_sec(best_arr, dep_sec))))
 
         def moves_map():
             ride_legs = [leg for leg in best_legs if leg["kind"] == "ride"]
             with _gc_paused():
                 return _moves_map(
-                    day, source_stops, target_set, dep_sec, best_arr, gain_sec,
+                    day, source_stops, target_set, dep_sec, best_arr,
                     tuple(leg["num"] for leg in ride_legs),
                     exact=tuple((leg["trip"], leg["dep_sec"], leg["arr_sec"])
                                 for leg in ride_legs), seated=seated, arrive_by=arrive_sec)
@@ -2815,7 +2811,7 @@ def plan_flow_stages(start_query, end_query, when=None,
                 limit=BIKE_MOVES_LIMIT, by_place=True,
                 accept=_bike_accept(day, chosen_map, near_start, foot,
                                     (bike_electric, bike_regular)), lead=bike_lead)
-            bike_moves = _bike_moves(day, chosen_map, found, gain_sec, bike_deadline,
+            bike_moves = _bike_moves(day, chosen_map, found, bike_deadline,
                                      bike_cost, arrive_sec is not None)
             if chosen_map["deadline"] > deadline:
                 deadline, profile = chosen_map["deadline"], bike_profile
@@ -2861,7 +2857,7 @@ def plan_flow_stages(start_query, end_query, when=None,
                                             target_set, dep_sec, start_reach)
             map_journeys = _enumerate_journeys(day, graph, dep_sec, geo_db,
                                                limit=journey_limit,
-                                               gain_sec=gain_sec, ride=ride,
+                                               ride=ride,
                                                arrive_by=arrive_sec)
         # Schemat z DOKŁADNIE tych ruchów, które rysuje mapa, bez
         # dodatków (scheme_extra tu niczego nie dokłada).
@@ -2998,7 +2994,7 @@ def plan_flow_stages(start_query, end_query, when=None,
                     (bike_mps, bike_overhead), (bike_electric, bike_regular))
                 if ride:
                     onboard.count_exit(found, ride)
-                journeys, bike_shown = _merge_journeys(journeys, found, gain_sec)
+                journeys, bike_shown = _merge_journeys(journeys, found)
 
             # Dodatkowe propozycje kończące się Traficarem (patrz
             # _traficar_journeys). Dokładane po wszystkim i osobno, bo powstają
@@ -3009,8 +3005,7 @@ def plan_flow_stages(start_query, end_query, when=None,
             if ride:
                 onboard.count_exit(with_car, ride)
             if with_car:
-                journeys = sorted(journeys + with_car,
-                                  key=lambda j: _journey_key(j, gain_sec))
+                journeys = sorted(journeys + with_car, key=_journey_key)
 
             # Auta car-sharingu stojące przy narysowanej mapie (patrz
             # traficar.map_cars). Nie są kursem i nie mają na mapie linii - są
@@ -4354,7 +4349,7 @@ def _segment_ride_leg(day, seg, board_pos, alight_pos, geo_db):
 
 
 def _enumerate_journeys(day, graph, dep_sec, geo_db, limit=DEFAULT_JOURNEY_LIMIT,
-                        gain_sec=TRANSFER_GAIN_SEC, ride=None, arrive_by=None):
+                        ride=None, arrive_by=None):
     """Lista konkretnych propozycji tras, czytana wprost z grafu przesiadek
     mapy przepływów (patrz _extract_transfer_graph) - żadnego osobnego
     przeszukiwania CSA. Propozycja to po prostu ścieżka przez ten sam graf,
@@ -4469,11 +4464,11 @@ def _enumerate_journeys(day, graph, dep_sec, geo_db, limit=DEFAULT_JOURNEY_LIMIT
         # trasa kończąca się dojściem jest gotowa dopiero po tym dojściu.
         arrival = (last_seg["arr_times"][last_seg["stops"][last_alight - 1]]
                    + dojscie_sec)
-        # Przesiadka kosztuje gain_sec: propozycja z przesiadką musi tyle
-        # oszczędzić, żeby wyprzedzić jazdę bez niej (patrz TRANSFER_GAIN_SEC).
-        # Sortujemy po koszcie z karą, ale pokazujemy prawdziwy przyjazd.
-        # Liczba przesiadek zostaje rozstrzygnięciem remisu, więc przy progu 0
-        # klucz jest dokładnie taki jak przed wprowadzeniem kary.
+        # Przesiadka kosztuje TRANSFER_GAIN_SEC: propozycja z przesiadką musi
+        # tyle oszczędzić, żeby wyprzedzić jazdę bez niej. Sortujemy po koszcie
+        # z karą, ale pokazujemy prawdziwy przyjazd. Liczba przesiadek zostaje
+        # rozstrzygnięciem remisu, więc przy progu 0 klucz jest dokładnie taki
+        # jak przed wprowadzeniem kary.
         przesiadki = len(chain) - 1
         if ride is not None:
             seg, board_pos, _ = chain[0]
@@ -4481,7 +4476,7 @@ def _enumerate_journeys(day, graph, dep_sec, geo_db, limit=DEFAULT_JOURNEY_LIMIT
             if not (board_stop == ride["stop"] and seg["label"] == ride["line"]
                     and seg["best_deps"][board_stop] == ride["sec"]):
                 przesiadki += 1
-        ranked.append((arrival + przesiadki * gain_sec, przesiadki, -first_dep,
+        ranked.append((arrival + przesiadki * TRANSFER_GAIN_SEC, przesiadki, -first_dep,
                        chain, arrival, dojscie_sec, cel_stop))
     ranked.sort(key=lambda item: item[:3])
 
@@ -5608,15 +5603,15 @@ def _bike_journeys(day, source_stops, target_stops, dep_sec, deadline, earliest,
     return journeys, len(stations)
 
 
-def _journey_key(journey, gain_sec):
+def _journey_key(journey):
     """Ten sam klucz, którym sortuje _enumerate_journeys: przyjazd z karą za
     każdą przesiadkę, remis po liczbie przesiadek, a potem po PÓŹNIEJSZYM
     wyjeździe (mniej czekania)."""
-    return (journey["arrival_sec"] + journey["transfers"] * gain_sec,
+    return (journey["arrival_sec"] + journey["transfers"] * TRANSFER_GAIN_SEC,
             journey["transfers"], -journey["departure_sec"])
 
 
-def _merge_journeys(journeys, extra, gain_sec):
+def _merge_journeys(journeys, extra):
     """Dokłada propozycje z rowerem do listy z mapy przepływów i układa
     wszystko w JEDNĄ kolejność. Zwraca (lista, ile roweru weszło).
 
@@ -5640,7 +5635,7 @@ def _merge_journeys(journeys, extra, gain_sec):
     if not extra:
         return journeys, 0
     merged = journeys + extra
-    merged.sort(key=lambda j: _journey_key(j, gain_sec))
+    merged.sort(key=_journey_key)
     return merged, len(extra)
 
 

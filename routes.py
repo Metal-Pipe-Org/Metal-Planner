@@ -381,7 +381,6 @@ def init_routes(app):
             request.args.get("start", ""),
             request.args.get("end", ""),
             _parse_when(request.args.get("time"),request.args.get("date")),
-            transfer_gain_sec=_float_arg("transfer_gain_sec"),
         ))
 
     @app.route("/api/line")
@@ -533,7 +532,6 @@ def init_routes(app):
             # dostawczakach, których domyślnie nie ma).
             bike_electric=request.args.get("bike_electric", "1") == "1",
             bike_regular=request.args.get("bike_regular", "1") == "1",
-            transfer_gain_sec=_float_arg("transfer_gain_sec"),
             # Rower miejski jest wyborem pasażera, nie ustawieniem serwera:
             # bez konta w WRM propozycja z rowerem jest bezużyteczna, więc
             # wchodzi do odpowiedzi tylko wtedy, gdy front o nią poprosi

@@ -155,14 +155,15 @@ def test_przy_remisie_zostajemy_w_pojezdzie(install_day):
     assert wynik["arrival"] == "00:33"           # 2000 s - bez zmian
 
 
-def test_szybsza_przesiadka_dalej_wygrywa(install_day):
+def test_szybsza_przesiadka_dalej_wygrywa(install_day, monkeypatch):
     """Reguła dotyczy WYŁĄCZNIE remisu - gdy przesiadka realnie skraca
     podróż, ma wygrać tak jak dotąd.
 
-    Próg opłacalności przesiadki wyłączony (`transfer_gain_sec=0`), żeby
+    Próg opłacalności przesiadki wyłączony (`TRANSFER_GAIN_SEC = 0`), żeby
     testować tu jedną rzecz naraz; sam próg ma własny plik.
     """
     install_day(_day_z_postojem_w_wezle(1900))
-    wynik = planner.plan_route("START", "CEL", WHEN, transfer_gain_sec=0)
+    monkeypatch.setattr(planner, "TRANSFER_GAIN_SEC", 0)
+    wynik = planner.plan_route("START", "CEL", WHEN)
     assert [l["line"] for l in _rides(wynik)] == ["Autobus 5", "Autobus 7"]
     assert wynik["arrival"] == "00:31"           # 1900 s
