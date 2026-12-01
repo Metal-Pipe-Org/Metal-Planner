@@ -101,8 +101,26 @@ TIMETABLE_LIMIT = 8
 TIMETABLE_MAX = 60
 
 
+def _onboard_day(day, in_vehicle, asked_sec):
+    """Rozpoznaje kurs pasażera i w trybie względnym przesuwa tylko ten jeden
+    kurs w dniu (gtfs.with_shifted_trip) - jedno źródło dla mapy i tablicy."""
+    slack = in_vehicle.get("slack_sec")
+    ride = onboard.find_ride(day, in_vehicle.get("num"),
+                             in_vehicle.get("mode"), in_vehicle.get("stop"),
+                             asked_sec, in_vehicle.get("headsign"),
+                             onboard.OFF_SCHEDULE_SLACK_SEC if slack is None
+                             else max(0, slack))
+    if "error" in ride:
+        return day, ride
+    if ride["late_sec"]:
+        day, ride["trip"] = gtfs.with_shifted_trip(
+            day, ride["trip"], ride["stop"], ride["late_sec"])
+    return day, ride
+
+
 def stop_timetable(stop_query, when=None, from_sec=None, limit=TIMETABLE_LIMIT,
-                   point=None, until_sec=None, trains=True, day_offset=0):
+                   point=None, until_sec=None, trains=True, day_offset=0,
+                   in_vehicle=None):
     """Tablica odjazdów jednego przystanku - to, co widać po najechaniu na
     kropkę przesiadki na mapie.
 
@@ -116,6 +134,10 @@ def stop_timetable(stop_query, when=None, from_sec=None, limit=TIMETABLE_LIMIT,
     o jedną za daleko. Bez `from_sec` liczymy od godziny z `when`.
     `day_offset` z odpowiedzi mapy przesuwa dobę tak samo jak tam (patrz
     schedule_day) - dymek pod kropką zna wtedy te same kursy co mapa.
+
+    `in_vehicle`: start z pokładu w trybie względnym - ten sam mechanizm
+    przesunięcia kursu pasażera co mapa (`_onboard_day`), więc tablica
+    przystanku pokazuje przesunięty kurs pasażera i rozkładową resztę.
 
     Przystanek rozumiemy jako MIEJSCE, nie słupek (patrz gtfs.match_stop):
     najeżdżając na węzeł, pasażer pyta o wszystko, co z niego odjeżdża, a nie
@@ -132,6 +154,10 @@ def stop_timetable(stop_query, when=None, from_sec=None, limit=TIMETABLE_LIMIT,
         day = schedule_day(when.date(), day_offset, trains)
     except FileNotFoundError as e:
         return {"error": str(e)}
+
+    if in_vehicle:
+        asked_sec = when.hour * 3600 + when.minute * 60 + when.second
+        day, _ = _onboard_day(day, in_vehicle, asked_sec)
 
     if point is not None:
         name, stops = gtfs.stop_at(point[0], point[1], day)
@@ -2555,22 +2581,10 @@ def plan_flow_stages(start_query, end_query, when=None,
     # dopiero on mówi, gdzie i kiedy zaczyna się podróż (patrz onboard.py).
     ride = None
     if in_vehicle:
-        slack = in_vehicle.get("slack_sec")
-        ride = onboard.find_ride(day, in_vehicle.get("num"),
-                                 in_vehicle.get("mode"), in_vehicle.get("stop"),
-                                 asked_sec, in_vehicle.get("headsign"),
-                                 onboard.OFF_SCHEDULE_SLACK_SEC if slack is None
-                                 else max(0, slack))
+        day, ride = _onboard_day(day, in_vehicle, asked_sec)
         if "error" in ride:
             yield "error", ride
             return
-        # Tryb względny (zgłoszenie #231): pojazd jedzie nie o swojej porze,
-        # więc w dniu tego zapytania jedzie dalej od teraz, a cała reszta
-        # zostaje przy rozkładzie. Kurs zmienia przy tym identyfikator - to
-        # on, a nie rozkładowy, jest od tej chwili „naszym" (patrz seated).
-        if ride["late_sec"]:
-            day, ride["trip"] = gtfs.with_shifted_trip(
-                day, ride["trip"], ride["stop"], ride["late_sec"])
 
     ends = _resolve_endpoints(day, start_query, end_query, start_point, end_point,
                               ride)
@@ -2947,8 +2961,8 @@ def plan_flow_stages(start_query, end_query, when=None,
             # linią X w stronę Y" i ma po czym poznać, że KAŻDA propozycja na
             # liście zaczyna się wysiadką, a nie wsiadaniem.
             **({"onboard": {k: ride[k] for k in
-                            ("num", "mode", "line", "headsign", "stop_name", "at",
-                             "late_sec", "at_sched")}}
+                            ("num", "mode", "line", "headsign", "stop", "stop_name",
+                             "at", "late_sec", "at_sched")}}
                if ride else {}),
             "deadline": _fmt_time(deadline),
             **({"arrive_by": _fmt_time(arrive_sec)} if arrive_sec is not None else {}),

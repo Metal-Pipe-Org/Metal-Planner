@@ -833,8 +833,9 @@ Zostają więc trzy rzeczy do zrobienia:
    strony; suwak w ⚙, sekcja „Jestem w pojeździe"), pojazd jedzie od teraz:
    cały jego dalszy kurs przesuwa się o różnicę (`late_sec`), z tymi samymi
    odstępami między przystankami, a wszystkie inne pojazdy zostają przy
-   rozkładzie. Plan dostaje na to kopię dnia z tym jednym kursem przesuniętym
-   (`gtfs.with_shifted_trip`). Rozkładowy egzemplarz kursu z niej znika: to
+   rozkładzie. Plan i tablica przystanku (`/api/timetable`) dostają na to tę
+   samą kopię dnia z tym jednym kursem przesuniętym (`planner._onboard_day` →
+   `gtfs.with_shifted_trip`). Rozkładowy egzemplarz kursu z niej znika: to
    ten sam pojazd, a przesiadka w niego „o czasie" dalej na trasie byłaby
    przesiadką w pojazd, którego tam wtedy nie będzie. Indeksów dnia kopia nie
    buduje od nowa (`gtfs._ShiftedTripIndex`), więc kosztuje pojedyncze

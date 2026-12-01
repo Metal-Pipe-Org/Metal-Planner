@@ -444,6 +444,68 @@ def test_tryb_wzgledny_przesuwa_tylko_kurs_pasazera(install_day):
     assert wynik["best_arrival"] == "00:32"
 
 
+def test_tablica_przystanku_w_trybie_wzglednym_przesuwa_tylko_kurs_pasazera(install_day):
+    """Tablica przystanku w trybie względnym pokazuje przesunięty kurs
+    pasażera, a pozostałe kursy i linie zostają przy rozkładzie."""
+    install_day(_day())
+    # O 00:15 kurs 146 z 00:10 jest spóźniony o 5 min (jedzie o 00:15);
+    # kolejny 146 (00:40) i tramwaj 7 (00:11) zostają przy rozkładzie.
+    tablica = planner.stop_timetable(
+        "WSIADAM", WHEN.replace(minute=15), from_sec=900, until_sec=2500,
+        in_vehicle=_w_pojezdzie(),
+    )
+
+    odjazdy = [(d["num"], d["time"]) for d in tablica["departures"]]
+    assert ("146", "00:15") in odjazdy
+    assert ("146", "00:40") in odjazdy
+    assert ("146", "00:10") not in odjazdy
+    assert all(num != "7" for num, _ in odjazdy)
+
+
+def test_podroz_nie_przejezdza_przez_przystanek_zeby_do_niego_wrocic(install_day):
+    """Żadna pokazana podróż (z pokładu ani ze stania na przystanku) nie każe
+    minąć przystanku, pojechać dalej i wrócić na ten sam przystanek."""
+    M = 60
+    T0 = 600
+    # 16 jedzie MOST -> Kościuszki -> HUBSKA; druga 16 wraca HUBSKA -> Kościuszki;
+    # z Kościuszki jedzie 810 do CELU. Obok: 4 MOST -> Kościuszki (a dla „Stoję tutaj"
+    # dwuetapowe dojście A -> B -> Kościuszki, żeby kotwica miała 3 pojazdy).
+    install_day(make_day([
+        {"trip_id": "t16", "label": "Tramwaj 16", "headsign": "TARNOGAJ",
+         "stops": [("POCZ", T0 - 300, T0 - 300), ("MOST", T0, T0),
+                   ("KOSCIUSZKI_A", T0 + 8 * M, T0 + 8 * M),
+                   ("HUBSKA", T0 + 13 * M, T0 + 13 * M),
+                   ("TARNOGAJ", T0 + 20 * M, T0 + 20 * M)]},
+        {"trip_id": "t16_back", "label": "Tramwaj 16", "headsign": "OSOBOWICE",
+         "stops": [("HUBSKA", T0 + 19 * M, T0 + 19 * M),
+                   ("KOSCIUSZKI_B", T0 + 24 * M, T0 + 24 * M),
+                   ("MOST", T0 + 32 * M, T0 + 32 * M)]},
+        {"trip_id": "t4", "label": "Tramwaj 4", "headsign": "KRZYKI",
+         "stops": [("MOST", T0 + 5 * M, T0 + 5 * M),
+                   ("POSREDNI", T0 + 8 * M, T0 + 8 * M)]},
+        {"trip_id": "t5", "label": "Tramwaj 5", "headsign": "KRZYKI",
+         "stops": [("POSREDNI", T0 + 9 * M, T0 + 9 * M),
+                   ("KOSCIUSZKI_B", T0 + 11 * M, T0 + 11 * M)]},
+        {"trip_id": "t810", "label": "Autobus 810", "headsign": "CEL",
+         "stops": [("KOSCIUSZKI_B", T0 + 30 * M, T0 + 30 * M),
+                   ("CEL", T0 + 44 * M, T0 + 44 * M)]},
+    ], names={"KOSCIUSZKI_A": "Kościuszki", "KOSCIUSZKI_B": "Kościuszki"},
+       siblings={"KOSCIUSZKI_A": {"KOSCIUSZKI_B": 120},
+                 "KOSCIUSZKI_B": {"KOSCIUSZKI_A": 120}}))
+
+    z_pokladu = flow.plan_flow(
+        "", "CEL", WHEN.replace(minute=14),
+        in_vehicle=_w_pojezdzie(stop="MOST", num="16", mode="tram", headsign="TARNOGAJ"),
+    )
+    z_przystanku = flow.plan_flow("MOST", "CEL", WHEN.replace(minute=10))
+
+    for wynik in (z_pokladu, z_przystanku):
+        for seg in wynik["segments"]:
+            assert "HUBSKA" not in seg["stops_n"], wynik["scheme"]["moves"]
+        for ruch in wynik["scheme"]["moves"]:
+            assert [l["num"] for l in ruch["lines"]] != ["16", "16", "810"]
+
+
 def test_indeksy_dnia_z_przesunietym_kursem_zgadzaja_sie_z_tablica():
     """Dzień z przesuniętym kursem nie przebudowuje indeksów od zera (patrz
     gtfs._ShiftedTripIndex) - a mają mówić dokładnie to, co powiedziałby

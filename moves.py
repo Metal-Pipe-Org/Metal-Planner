@@ -105,6 +105,35 @@ def place(day, stop):
     return day.place_of.get(stop, stop)
 
 
+def _revisits_place(day, rides, seated_place=None):
+    """Czy podróż przejeżdża przez jakieś miejsce i w kolejnym przejeździe do
+    niego wraca (np. 16 przez Kościuszki na Hubską, a potem 16 z powrotem na
+    Kościuszki). Przystanek samej przesiadki (wysiadka poprzedniego = wsiadanie
+    następnego) nie jest powrotem."""
+    if len(rides) < 2 and seated_place is None:
+        return False
+    conns = day.conns
+    seen = set()
+    prev_alight_p = None
+    if seated_place is not None:
+        first_board = place(day, conns[rides[0][0]][2])
+        if first_board != seated_place:
+            seen.add(seated_place)
+    for k, (board, alight) in enumerate(rides):
+        idxs = gtfs.trip_conns(day, conns[board][4])
+        lo, hi = idxs.index(board), idxs.index(alight)
+        board_p = place(day, conns[board][2])
+        if k and board_p in seen and board_p != prev_alight_p:
+            return True
+        stops_after = [place(day, conns[i][3]) for i in idxs[lo:hi + 1]]
+        if any(p in seen and p != board_p for p in stops_after):
+            return True
+        seen.add(board_p)
+        seen.update(stops_after)
+        prev_alight_p = stops_after[-1]
+    return False
+
+
 def instances_of(day, classes, query_sec, back=False, seated=None):
     """Egzemplarze ze wszystkich klas podróży (po jednym na wariant numerów).
 
@@ -123,6 +152,8 @@ def instances_of(day, classes, query_sec, back=False, seated=None):
             ordered = tuple(sorted(rides, key=lambda r: conns[r[0]][0]))
             first = conns[ordered[0][0]][0]
             exited = seated_trip is not None and conns[ordered[0][0]][4] != seated_trip
+            if _revisits_place(day, ordered, seated_place if exited else None):
+                continue
             if seated_trip is not None:
                 board_stop = conns[ordered[0][0]][2]
                 lead = (0 if not exited or board_stop == seated_stop

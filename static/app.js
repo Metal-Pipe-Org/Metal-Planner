@@ -3969,14 +3969,25 @@ function loadTimetable(dot, where, sec) {
     const filtr = where.lines
         ? where.lines.map(l => `${lineKey(l)}/${l.flow || ''}/${l.arrive || ''}`).join('|')
         : '';
+    const ob = lastFlow && lastFlow.onboard && lastFlow.onboard.late_sec
+        ? lastFlow.onboard : null;
+    const obKey = ob ? `${ob.num}/${ob.mode}/${ob.stop}/${ob.at}/${ob.late_sec}` : '';
     const key = `${where.name || where.lat + ',' + where.lon}`
-        + `@${date}@${dayOffset}@${from}@${sec}@${filtr}@${where.deadline || ''}@${trainsOn}`;
+        + `@${date}@${dayOffset}@${from}@${sec}@${filtr}@${where.deadline || ''}@${trainsOn}@${obKey}`;
     const cached = timetableCache.get(key);
     if (cached !== undefined) { emitTimetable(dot, cached); return; }
 
     const query = where.name
         ? {stop: where.name, date, day_offset: dayOffset, from_sec: from}
         : {lat: where.lat, lon: where.lon, date, day_offset: dayOffset, from_sec: from};
+    if (ob) {
+        query.time = ob.at;
+        query.onboard_num = ob.num;
+        if (ob.mode) query.onboard_mode = ob.mode;
+        if (ob.headsign) query.onboard_headsign = ob.headsign;
+        query.onboard_stop = ob.stop;
+        query.onboard_slack_sec = '0';
+    }
     // Z zapasem PRZY KAŻDEJ kropce, nie tylko przy węźle wachlarza: przy
     // węźle część odjazdów odsiewamy, a przy kropce wybranej trasy pytamy
     // o tyle, ile suwak w ogóle pozwala pokazać. Bez tego serwerowa domyślna
