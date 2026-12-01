@@ -5241,6 +5241,7 @@ const obSearch = $('onboard-search');
 const obQueryInput = $('ob-query');
 const obResultsList = $('ob-results');
 const obSearchHint = $('ob-search-hint');
+const obParsedLine = $('ob-parsed');
 const obModeManualButton = $('ob-mode-manual');
 const obModeSearchButton = $('ob-mode-search');
 const obFields = $('onboard-fields');
@@ -5269,6 +5270,7 @@ let obSearchResults = [];
 let obSearchActive = -1;
 let obSearchToken = 0;
 let obSearchTimer = null;
+let obSearchAbort = null;
 
 let obDirections = [];     // kierunki wczytanej linii (patrz /api/onboard)
 let obToken = 0;           // odsiewa odpowiedzi na nieaktualną już linię
@@ -5402,6 +5404,31 @@ function obSearchNote(text) {
     obSearchHint.hidden = !text;
 }
 
+function setObSearching(on) {
+    if (obSearch) obSearch.classList.toggle('searching', !!on);
+}
+
+function renderObParsed(parsed, query) {
+    if (!obParsedLine) return;
+    if (!query || !parsed) {
+        obParsedLine.innerHTML = '';
+        obParsedLine.hidden = true;
+        return;
+    }
+    const parts = [];
+    if (parsed.line) {
+        parts.push(esc((parsed.line_kind === 'train' ? 'pociąg ' : 'linia ') + parsed.line));
+    }
+    if (parsed.headsign) parts.push(`kierunek ${esc(parsed.headsign)}`);
+    if (parsed.stop) parts.push(`przy: ${esc(parsed.stop)}`);
+    if (parsed.unknown && parsed.unknown.length) {
+        parts.push(`<span class="ob-parsed-unknown">${esc(parsed.unknown.join(' '))}</span>`);
+    }
+    if (parsed.near_me) parts.push('w pobliżu Ciebie');
+    obParsedLine.innerHTML = parts.join(' · ');
+    obParsedLine.hidden = !parts.length;
+}
+
 function paintObSearchActive() {
     if (!obResultsList) return;
     const buttons = obResultsList.querySelectorAll('.ob-result');
@@ -5455,6 +5482,9 @@ function renderObSearchResults(items, query, hasGeo) {
         const stopPart = v.fictional
             ? `· ${esc(v.stop_name)}`
             : `· zaraz ${esc(v.stop_name)}`;
+        const liveMark = v.live && !v.fictional
+            ? '<span class="ob-live" title="Potwierdzony danymi na żywo" aria-label="Na żywo">◉</span>'
+            : '';
         const title = v.fictional
             ? 'Brak kursu w pobliżu — policz tak, jakby pojazd był tu teraz'
             : '';
@@ -5462,6 +5492,7 @@ function renderObSearchResults(items, query, hasGeo) {
             + `<button type="button" class="${btnClass}" role="option" aria-selected="false"`
             + ` data-idx="${i}"${title ? ` title="${escAttr(title)}"` : ''}>`
             + `<span class="badge ${escClass(v.mode || 'other')}"${lineStyle(v.mode || 'other', v.num)}>${esc(v.num)}</span>`
+            + liveMark
             + `<span class="ob-result-body">→ ${esc(v.headsign)} `
             + `<span class="ob-result-stop">${stopPart}</span></span>`
             + `</button></li>`;
@@ -5471,34 +5502,49 @@ function renderObSearchResults(items, query, hasGeo) {
 
 function fetchOnboardVehicles() {
     if (!obQueryInput || !onboardOn || obManual) return;
+    if (obSearchAbort) { obSearchAbort.abort(); obSearchAbort = null; }
     const query = obQueryInput.value.trim();
     const pos = positionSource.last ? positionSource.last.coords : null;
     if (!query && !pos) {
         ++obSearchToken;
+        setObSearching(false);
+        renderObParsed(null, '');
         renderObSearchResults([], '', false);
         return;
     }
     const mine = ++obSearchToken;
+    const controller = new AbortController();
+    obSearchAbort = controller;
     const params = new URLSearchParams({q: query, trains: trainsOn ? '1' : '0'});
     if (pos) {
         params.set('lat', pos.latitude.toFixed(6));
         params.set('lon', pos.longitude.toFixed(6));
     }
+    setObSearching(true);
     if (!obSearchResults.length) obSearchNote('Szukam pojazdów…');
-    fetch('/api/onboard/search?' + params)
+    fetch('/api/onboard/search?' + params, {signal: controller.signal})
         .then(r => r.json())
         .then(data => {
             if (mine !== obSearchToken) return;
+            obSearchAbort = null;
+            setObSearching(false);
             if (data.error) {
                 obResultsList.innerHTML = '';
                 obResultsList.hidden = true;
+                renderObParsed(null, '');
                 obSearchNote(data.error);
                 return;
             }
+            renderObParsed(data.parsed || null, query);
             renderObSearchResults(data.vehicles || [], query, !!pos);
         })
-        .catch(() => {
-            if (mine === obSearchToken) obSearchNote('Nie udało się pobrać listy pojazdów.');
+        .catch(err => {
+            if (err && err.name === 'AbortError') return;
+            if (mine === obSearchToken) {
+                obSearchAbort = null;
+                setObSearching(false);
+                obSearchNote('Nie udało się pobrać listy pojazdów.');
+            }
         });
 }
 
@@ -5629,7 +5675,10 @@ if (obLineInput) {
     if (obQueryInput) {
         obQueryInput.addEventListener('input', () => {
             clearTimeout(obSearchTimer);
-            obSearchTimer = setTimeout(fetchOnboardVehicles, 150);
+            const hasQuery = !!obQueryInput.value.trim();
+            if (!hasQuery) renderObParsed(null, '');
+            if (hasQuery || positionSource.last) setObSearching(true);
+            obSearchTimer = setTimeout(fetchOnboardVehicles, 80);
         });
         obQueryInput.addEventListener('keydown', e => {
             if (!obSearchResults.length) return;

@@ -769,6 +769,46 @@ body.start-mode-off .start-mode { display: none; }
     margin-top: 6px;
 }
 
+/* Kółko ładowania przy polu (ten sam .spinner, co w Szukaj i Rozkładach):
+   widoczne zawsze w trakcie zapytania, także gdy pod spodem wiszą poprzednie wyniki. */
+.ob-spinner {
+    display: none;
+    position: absolute;
+    top: 50%;
+    right: 32px;
+    margin-top: -7.5px;
+    color: var(--ink-faint);
+    pointer-events: none;
+}
+
+.onboard-search.searching .ob-spinner { display: inline-block; }
+.onboard-search.searching #ob-query { padding-right: 54px; }
+
+/* Linijka „co rozpoznało” pod polem, nad listą (#477 pkt 3). */
+.ob-parsed {
+    margin: 5px 2px 0;
+    color: var(--ink-soft);
+    font-size: 11.5px;
+    line-height: 1.35;
+}
+
+.ob-parsed[hidden] { display: none; }
+
+.ob-parsed-unknown {
+    color: var(--ink-faint);
+    opacity: 0.72;
+}
+
+/* Zielony znak potwierdzenia danymi na żywo (#477 pkt 4): ten sam znak ◉,
+   który w nagłówku oznacza pojazdy na żywo, i ten sam zielony co .ontime. */
+.ob-live {
+    flex: none;
+    color: #2e7d32;
+    font-size: 11px;
+    line-height: 1;
+    margin-left: -3px;
+}
+
 .ob-results {
     max-height: 246px;
     margin: 6px 0 0;
