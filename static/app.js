@@ -5894,7 +5894,8 @@ function schemeStrands(scheme) {
 function schemeBoxes(scheme, strands, data) {
     const boxes = new Map();
     for (const node of scheme.nodes) {
-        const label = node.role === 'start' ? 'Start: ' + displayValue(data.start)
+        const label = node.role === 'start'
+            ? (data.onboard ? displayValue(data.start) : 'Start: ' + displayValue(data.start))
             : node.role === 'end' ? 'Cel: ' + displayValue(data.end)
             : node.place;
         // Przejazd przez węzeł zajmuje jedno miejsce na górze i na dole naraz.
@@ -6288,17 +6289,35 @@ function schemeWalkLayer(boxes, walks, routes = new Map()) {
     return out;
 }
 
-function schemeSvg(boxes, strands, pairs, routes = new Map(), cars = [], bikePlaces = []) {
+function schemeSvg(boxes, strands, pairs, routes = new Map(), cars = [], bikePlaces = [],
+                   onboard = null) {
     const branches = schemeBranches(boxes, strands);
-    const labels = schemeBadges(boxes, strands, branches);
+    let incoming = null;
+    if (onboard) {
+        const startBox = [...boxes.values()].find(b => b.node.role === 'start');
+        if (startBox) {
+            const x = startBox.x + startBox.w / 2;
+            const y2 = startBox.y, y1 = y2 - 64;
+            incoming = {
+                from: '', to: startBox.node.id,
+                lines: [{num: onboard.num, kind: onboard.mode}],
+                label: onboard.num, next: null, prev: null, merges: [],
+                alight: [], arrow: true, curved: false,
+                points: [[x, y1], [x, y2]],
+            };
+        }
+    }
+    const allStrands = incoming ? [...strands, incoming] : strands;
+    const labels = schemeBadges(boxes, allStrands, branches);
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const b of boxes.values()) {
         minX = Math.min(minX, b.x); maxX = Math.max(maxX, b.x + b.w);
         minY = Math.min(minY, b.y); maxY = Math.max(maxY, b.y + b.h);
     }
-    for (const s of [...strands, ...branches]) {
+    for (const s of [...allStrands, ...branches]) {
         for (const [x, y] of s.points) {
             minX = Math.min(minX, x - 30); maxX = Math.max(maxX, x + 30);
+            minY = Math.min(minY, y); maxY = Math.max(maxY, y);
         }
         if (s.badge) { minX = Math.min(minX, s.badge.x); maxX = Math.max(maxX, s.badge.x + s.badge.w); }
     }
@@ -6350,7 +6369,7 @@ function schemeSvg(boxes, strands, pairs, routes = new Map(), cars = [], bikePla
     };
     const pathOf = (curved, points) => curved ? curvePath(points)
         : points.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
-    for (const s of strands) {
+    for (const s of allStrands) {
         lines += stroke(s.lines, s.label, pathOf(s.curved, s.points), s.arrow, '', s.from, `${s.from}>${s.to}`, s.to);
         if (s.next) {
             // Linie jadące dalej przechodzą przez pudełko jedną prostą kreską.
@@ -6859,7 +6878,8 @@ function renderScheme(data) {
         window.schemeLast = schemeLast;
         const canvas = $('scheme-canvas');
         canvas.innerHTML = schemeSvg(boxes, strands, scheme.pairs, routes, scheme.cars || [],
-                                     [...(data.bike_places || []), ...(data.bike_spots || [])]);
+                                     [...(data.bike_places || []), ...(data.bike_spots || [])],
+                                     data.onboard || null);
         panel.hidden = false;
         setSchemeCollapsed(schemeCollapsed);
         bindSchemeNodes(canvas, data);
