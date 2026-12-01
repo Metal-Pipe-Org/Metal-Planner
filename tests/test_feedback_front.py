@@ -238,10 +238,52 @@ def test_start_z_lokalizacji_wysyla_wspolrzedne_zaokraglone_do_trzech_miejsc(prz
             }),
         )
 
+    gps_flow = {
+        **ODPOWIEDZ_FLOW,
+        "start": "Wybrany punkt (51.1079, 17.0385)",
+        "cars": [
+            {
+                "model": "Renault Clio",
+                "plate": "DW12345",
+                "from": "Wybrany punkt (51.1079, 17.0385)",
+                "at": 29100,
+                "arrival": 29700,
+                "drive_sec": 600,
+                "to_dest_m": 2500,
+                "lat": 51.1081,
+                "lon": 17.0389,
+            },
+        ],
+        "scheme": {
+            "nodes": [
+                {"id": 0, "role": "start", "place": "Wybrany punkt (51.1079, 17.0385)"},
+                {"id": 1, "role": "stop", "place": "Katedra"},
+                {"id": 2, "role": "end", "place": "Wojszyce"},
+            ],
+            "edges": [],
+            "walks": [{"from": 0, "to": 1}],
+            "pairs": [{"from": 0, "to": 1, "min": 3, "m": 220}],
+        },
+        "journeys": [
+            {
+                **ODPOWIEDZ_FLOW["journeys"][0],
+                "legs": [
+                    {
+                        "kind": "walk",
+                        "from": "Wybrany punkt (51.1079, 17.0385)",
+                        "to": "Katedra",
+                        "minutes": 3,
+                    },
+                    *ODPOWIEDZ_FLOW["journeys"][0]["legs"],
+                ],
+            },
+        ],
+    }
+
     context, page = _strona(
         przegladarka,
         handler,
-        flow_response=ODPOWIEDZ_FLOW,
+        flow_response=gps_flow,
         geolocation={"latitude": 51.1078852, "longitude": 17.0385376},
     )
     try:
@@ -256,6 +298,12 @@ def test_start_z_lokalizacji_wysyla_wspolrzedne_zaokraglone_do_trzech_miejsc(prz
         dane = wyslane[0]
         assert "from=gps" in dane["url"]
         assert dane["search"]["from"] == {"gps": True, "lat": 51.108, "lon": 17.039}
+        assert dane["map"]["walks"][0]["from"] == "start (◎)"
+        assert dane["map"]["cars"][0]["from"] == "start (◎)"
+        assert dane["journeys"][0]["legs"][0]["from"] == "start (◎)"
+        caly_json = json.dumps(dane)
+        for zakazane in ("51.1079", "17.0385", "51.1078852", "17.0385376", "Wybrany punkt"):
+            assert zakazane not in caly_json
     finally:
         context.close()
 
@@ -318,6 +366,7 @@ ODPOWIEDZ_MAPA_BEZ_PROPOZYCJI = {
             "path": [[51.11412, 17.04623], [51.11145, 17.06234]],
             "num": "17",
             "kind": "tram",
+            "headsign": "SĘPOLNO",
             "w": 1.0,
             "stops_n": ["Katedra", "pl. Grunwaldzki"],
             "stops_t": [[51.11412, 17.04623, 29100], [51.11145, 17.06234, 29460]],
@@ -327,6 +376,7 @@ ODPOWIEDZ_MAPA_BEZ_PROPOZYCJI = {
             "path": [[51.11145, 17.06234], [51.06912, 17.05123]],
             "num": "145",
             "kind": "bus",
+            "headsign": "GAJ",
             "w": 1.0,
             "stops_n": ["pl. Grunwaldzki", "Wojszyce"],
             "stops_t": [[51.11145, 17.06234, 29700], [51.06912, 17.05123, 30480]],
@@ -344,6 +394,8 @@ ODPOWIEDZ_MAPA_BEZ_PROPOZYCJI = {
             "sec": 29460,
             "w": 1.0,
             "lines": [
+                # Celowo inny kierunek tej samej linii w węźle: kawałek ma brać swój własny.
+                {"num": "17", "kind": "tram", "headsign": "KLECINA", "flow": "start", "depart_by": 29900},
                 {"num": "17", "kind": "tram", "headsign": "SĘPOLNO", "flow": "end", "arrive": 29460},
                 {"num": "145", "kind": "bus", "headsign": "GAJ", "flow": "start", "depart_by": 30000},
             ],
@@ -355,7 +407,7 @@ ODPOWIEDZ_MAPA_BEZ_PROPOZYCJI = {
             {"id": 1, "role": "stop", "place": "pl. Grunwaldzki"},
             {"id": 2, "role": "end", "place": "Wojszyce"},
         ],
-        "edges": [],
+        "edges": [{"from": 0, "to": 2, "lines": [{"num": "17", "kind": "tram"}]}],
         "walks": [{"from": 0, "to": 1}],
         "pairs": [{"from": 0, "to": 1, "min": 6, "m": 420}],
     },
@@ -379,8 +431,10 @@ def test_wylaczone_propozycje_tras_wysylaja_pasek_i_mape_bez_wspolrzednych(przeg
 
     context, page = _strona(przegladarka, handler, flow_response=ODPOWIEDZ_MAPA_BEZ_PROPOZYCJI)
     try:
-        # Wyłączamy „Propozycje tras” w zapisanych ustawieniach przed wejściem na wyszukiwanie.
-        page.add_init_script("localStorage.setItem('metal-planner:settings', JSON.stringify({'routes-on': false}));")
+        # Wyłączamy „Propozycje tras” i włączamy schemat: schemat nie ma dokładać osobnej sekcji.
+        page.add_init_script(
+            "localStorage.setItem('metal-planner:settings', JSON.stringify({'routes-on': false, 'scheme-on': true}));"
+        )
         page.goto(f"{adres}?from=Katedra&to=Wojszyce")
         page.wait_for_selector("#time-headline", state="visible")
 
@@ -400,8 +454,9 @@ def test_wylaczone_propozycje_tras_wysylaja_pasek_i_mape_bez_wspolrzednych(przeg
         assert headline["map_from"] == "08:00"
         assert headline["deadline"] == "08:40"
         assert [l["num"] for l in headline["legs"]] == ["17", "145"]
-        # Mapa zawiera linie (z kierunkiem z węzła), węzły i przejścia piesze, bez geometrii i współrzędnych.
+        # Mapa zawiera linie (z własnym kierunkiem, nie zgadywanym z węzła), węzły i przejścia piesze, bez geometrii, współrzędnych i scheme_extra.
         mapa = dane["map"]
+        assert "scheme_extra" not in mapa
         assert len(mapa["segments"]) == 2
         assert mapa["segments"][0]["headsign"] == "SĘPOLNO"
         assert mapa["segments"][0]["from"] == "Katedra"

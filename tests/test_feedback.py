@@ -503,9 +503,6 @@ def test_wylaczone_propozycje_tras_wysylaja_pasek_i_blok_mapy(klient, github):
                 },
             ],
             "cars_dest_in_zone": False,
-            "scheme_extra": {
-                "bare_nodes": ["Bujwida"],
-            },
         },
     })
 
@@ -516,13 +513,154 @@ def test_wylaczone_propozycje_tras_wysylaja_pasek_i_blok_mapy(klient, github):
     assert "- **Najszybciej:** 08:05 → 08:28 (28 min od 08:00); linie: pieszo 2 min → tramwaj 17 → autobus 145; zakres mapy: 08:00–08:40" in body
     assert "<summary>Pokazany wynik na mapie</summary>" in body
     assert "Pokazane propozycje połączeń" not in body
+    assert "Dodatkowo na schemacie blokowym" not in body
     assert "Tramwaj **17** (kier. SĘPOLNO): Katedra (08:05) → pl. Grunwaldzki (08:11), do celu 08:28" in body
     assert "**pl. Grunwaldzki** (przesiadka, od 08:11): wsiadanie w 145 kier. GAJ (do 08:25)" in body
     assert "Katedra → pl. Grunwaldzki (ok. 6 min, 420 m)" in body
     assert "Stacja Katedra (08:02, 4 szt. (w tym 1 elektr.)) → Stacja Sucha (9 min, 08:11)" in body
     assert "Renault Clio (DW12345) · przy pl. Grunwaldzki (08:12) · w celu ok. 08:22" in body
     assert "cel poza strefą Traficara" in body
-    assert "Końce linii bez kropki przesiadki: Bujwida" in body
+
+
+def test_zgloszenie_nie_ma_sekcji_o_schemacie():
+    body = feedback.build_body(
+        "Uwaga ze schematem",
+        {
+            "map": {
+                "segments": [{"kind": "bus", "num": "343", "headsign": "KRZYKI", "from": "Sosnowiecka", "to": "Chełmońskiego"}],
+                "scheme_extra": {
+                    "edges": [{"from": "Sosnowiecka", "to": "Chełmońskiego", "kind": "bus", "num": "343"}],
+                    "bare_nodes": ["Bujwida"],
+                },
+            },
+        },
+    )
+
+    assert "schemacie" not in body.lower()
+    assert "Bujwida" not in body
+
+
+def test_kawalek_linii_dostaje_kierunek_swojego_kursu_z_dwoch_stron(monkeypatch):
+    from datetime import datetime
+    import planner
+    from tests.gtfs_builder import make_day
+
+    # Ta sama linia 10 wjeżdża na Katedrę z dwóch stron (dwa różne kierunki,
+    # oba niedominowane: wcześniejszy wyjazd+przyjazd i późniejszy wyjazd+przyjazd):
+    # każdy kawałek w odpowiedzi /api/flow musi nieść kierunek własnego kursu.
+    dzien = make_day([
+        {
+            "trip_id": "bus_a",
+            "label": "bus A",
+            "headsign": "KRZYKI",
+            "stops": [
+                ("START", 8 * 3600, 8 * 3600),
+                ("URZAD", 8 * 3600 + 240, 8 * 3600 + 240),
+            ],
+        },
+        {
+            "trip_id": "t_biskupin",
+            "label": "tram 10",
+            "headsign": "BISKUPIN",
+            "stops": [
+                ("URZAD", 8 * 3600 + 300, 8 * 3600 + 300),
+                ("KATEDRA", 8 * 3600 + 480, 8 * 3600 + 480),
+            ],
+        },
+        {
+            "trip_id": "bus_b",
+            "label": "bus B",
+            "headsign": "SEPOLNO",
+            "stops": [
+                ("START", 8 * 3600 + 180, 8 * 3600 + 180),
+                ("GRUNWALD", 8 * 3600 + 420, 8 * 3600 + 420),
+            ],
+        },
+        {
+            "trip_id": "t_lesnica",
+            "label": "tram 10",
+            "headsign": "LEŚNICA",
+            "stops": [
+                ("GRUNWALD", 8 * 3600 + 480, 8 * 3600 + 480),
+                ("KATEDRA", 8 * 3600 + 600, 8 * 3600 + 600),
+            ],
+        },
+    ], names={
+        "START": "Start",
+        "URZAD": "Urząd Wojewódzki",
+        "GRUNWALD": "pl. Grunwaldzki",
+        "KATEDRA": "Katedra",
+    })
+    class _PustaBaza:
+        def execute(self, *_a, **_kw):
+            return []
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(gtfs, "load_day", lambda *_a, **_kw: dzien)
+    monkeypatch.setattr(gtfs, "open_db", lambda: _PustaBaza())
+
+    wynik = {}
+    for _stage, delta in planner.plan_flow_stages(
+        "Start", "Katedra", when=datetime(2026, 10, 21, 8, 0),
+        use_cars=False, use_bikes=False, trains=False,
+    ):
+        wynik.update(delta)
+    kierunki = {(s["stops_n"][0], s["stops_n"][-1], s["num"]): s.get("headsign")
+                for s in wynik["segments"] if s.get("stops_n")}
+    # Oba kawałki linii 10 kończące się na Katedrze mają własny, prawdziwy kierunek.
+    biskupin = [s for s in wynik["segments"] if s["num"] == "10" and "Urząd Wojewódzki" in s.get("stops_n", [])]
+    lesnica = [s for s in wynik["segments"] if s["num"] == "10" and "pl. Grunwaldzki" in s.get("stops_n", [])]
+    assert biskupin and all(s.get("headsign") == "BISKUPIN" for s in biskupin), kierunki
+    assert lesnica and all(s.get("headsign") == "LEŚNICA" for s in lesnica), kierunki
+
+
+def test_start_z_gps_nie_zdradza_dokladniejszych_wspolrzednych_w_mapie_i_propozycjach(klient, github):
+    odp = klient.post("/api/feedback", json={
+        "text": "Start z GPS",
+        "url": "https://metal.sze.one/?from=gps&to=Katedra",
+        "search": {
+            "from": {"gps": True, "lat": 51.07204, "lon": 17.09211},
+            "to": "Katedra",
+            "date": "2026-10-21",
+            "time": "16:30",
+            "time_mode": "now",
+        },
+        "map": {
+            "walks": [
+                {"from": "Wybrany punkt (51.0720, 17.0921)", "to": "Sosnowiecka", "minutes": 3, "metres": 210},
+            ],
+            "bikes": [
+                {"name": "Stacja A", "from": "Wybrany punkt (51.0720, 17.0921)", "at": "16:33", "bikes": 2},
+            ],
+            "cars": [
+                {"model": "Clio", "plate": "DW111", "from": "Wybrany punkt (51.0720, 17.0921)", "at": "16:32"},
+            ],
+        },
+        "journeys": [{
+            "departure": "16:30",
+            "arrival": "16:50",
+            "duration_min": 20,
+            "transfers": 0,
+            "legs": [{
+                "kind": "walk",
+                "from": "Wybrany punkt (51.0720, 17.0921)",
+                "to": "Sosnowiecka",
+                "minutes": 3,
+            }],
+        }],
+    })
+
+    assert odp.status_code == 201
+    body = github[0]["body"]
+    assert "**Skąd:** 51.072, 17.092 (przybliżona pozycja z ◎)" in body
+    assert "start (◎) → Sosnowiecka" in body
+    assert "dojście z start (◎)" in body
+    assert "przy start (◎)" in body
+    assert "51.0720" not in body
+    assert "17.0921" not in body
+    assert "Wybrany punkt" not in body
 
 
 @pytest.mark.parametrize("headline,oczekiwane", [

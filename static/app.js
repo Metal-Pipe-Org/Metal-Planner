@@ -7706,15 +7706,15 @@ function syncAddress() {
 
 /** Odcinek propozycji w zwięzłej formie do zgłoszenia (#581): bez geometrii
     i przystanków po drodze, ale z linią, przystankami, godzinami i opóźnieniem. */
-function serializeLegForFeedback(leg) {
+function serializeLegForFeedback(leg, maskPlace = x => x || '') {
     if (leg.kind === 'walk') {
         const out = {
             kind: 'walk',
-            from: leg.from || '',
-            to: leg.to || '',
+            from: maskPlace(leg.from),
+            to: maskPlace(leg.to),
             minutes: leg.minutes,
         };
-        if (leg.note) out.note = leg.note;
+        if (leg.note) out.note = maskPlace(leg.note);
         if (leg.to_car) out.to_car = true;
         if (leg.metres) out.metres = leg.metres;
         return out;
@@ -7722,8 +7722,8 @@ function serializeLegForFeedback(leg) {
     if (leg.kind === 'bike') {
         return {
             kind: 'bike',
-            from: leg.from || '',
-            to: leg.to || '',
+            from: maskPlace(leg.from),
+            to: maskPlace(leg.to),
             from_time: leg.from_time || '',
             to_time: leg.to_time || '',
             minutes: leg.minutes,
@@ -7733,8 +7733,8 @@ function serializeLegForFeedback(leg) {
         return {
             kind: 'drive',
             model: leg.model || '',
-            from: leg.from || '',
-            to: leg.to || '',
+            from: maskPlace(leg.from),
+            to: maskPlace(leg.to),
             from_time: leg.from_time || '',
             to_time: leg.to_time || '',
             minutes: leg.minutes,
@@ -7748,8 +7748,8 @@ function serializeLegForFeedback(leg) {
         mode: leg.mode || '',
         line: leg.num || leg.line || '',
         headsign: leg.headsign || '',
-        from: leg.from || '',
-        to: leg.to || '',
+        from: maskPlace(leg.from),
+        to: maskPlace(leg.to),
         from_time: leg.from_time || '',
         to_time: leg.to_time || '',
         minutes: leg.minutes,
@@ -7791,9 +7791,9 @@ function serializeHeadlineForFeedback(flow) {
 }
 
 /** Zawartość pokazanej mapy bez geometrii (`path`) i bez współrzędnych (#581):
-    linie z odcinkami i godzinami, węzły przesiadkowe, przejścia piesze,
-    rowery, auta oraz ewentualne dodatki ze schematu blokowego. */
-function serializeMapForFeedback(flow) {
+    linie z odcinkami, kierunkiem i godzinami, węzły przesiadkowe, przejścia
+    piesze, rowery oraz auta. */
+function serializeMapForFeedback(flow, maskPlace = x => x || '', gpsStart = false) {
     if (!flow) return null;
     const rawSegments = Array.isArray(flow.segments) ? flow.segments : [];
     const rawNodes = Array.isArray(flow.nodes) ? flow.nodes : [];
@@ -7805,36 +7805,18 @@ function serializeMapForFeedback(flow) {
         return null;
     }
 
-    // Kawałki mapy nie niosą kierunku (headsign) wprost - bierzemy go z węzłów.
-    const headByPlaceLine = new Map();
-    const headByLine = new Map();
-    for (const n of rawNodes) {
-        const place = n.place || n.name || '';
-        for (const l of (n.lines || [])) {
-            if (!l.headsign) continue;
-            const lineKey = `${l.kind || ''}|${l.num || ''}`;
-            if (place) headByPlaceLine.set(`${place}|${lineKey}`, l.headsign);
-            if (!headByLine.has(lineKey)) headByLine.set(lineKey, l.headsign);
-        }
-    }
-
     const segments = rawSegments.map(s => {
         const stopsN = Array.isArray(s.stops_n) ? s.stops_n : [];
         const stopsT = Array.isArray(s.stops_t) ? s.stops_t : [];
-        const from = stopsN.length ? stopsN[0] : '';
-        const to = stopsN.length > 1 ? stopsN[stopsN.length - 1] : '';
+        const from = stopsN.length ? maskPlace(stopsN[0]) : '';
+        const to = stopsN.length > 1 ? maskPlace(stopsN[stopsN.length - 1]) : '';
         const fromSec = stopsT.length && Array.isArray(stopsT[0]) ? stopsT[0][2] : null;
         const toSec = stopsT.length > 1 && Array.isArray(stopsT[stopsT.length - 1])
             ? stopsT[stopsT.length - 1][2] : null;
-        const lineKey = `${s.kind || ''}|${s.num || ''}`;
-        const headsign = s.headsign
-            || (from && headByPlaceLine.get(`${from}|${lineKey}`))
-            || (to && headByPlaceLine.get(`${to}|${lineKey}`))
-            || headByLine.get(lineKey) || '';
         const item = {
             kind: s.kind || '',
             num: s.num || '',
-            headsign,
+            headsign: s.headsign || '',
             from,
             to,
         };
@@ -7845,7 +7827,7 @@ function serializeMapForFeedback(flow) {
     });
 
     const nodes = rawNodes.map(n => ({
-        name: n.name || n.place || '',
+        name: maskPlace(n.name || n.place || ''),
         role: n.start ? 'start' : n.end ? 'end' : 'transfer',
         at: typeof n.sec === 'number' ? fmtClock(n.sec) : '',
         board: (n.lines || [])
@@ -7869,10 +7851,11 @@ function serializeMapForFeedback(flow) {
     const schemeNodeName = new Map();
     if (scheme && Array.isArray(scheme.nodes)) {
         for (const sn of scheme.nodes) {
-            const label = sn.role === 'start' ? (sn.place || flow.start || 'Start')
+            const rawLabel = sn.role === 'start'
+                ? (gpsStart ? 'start (◎)' : (sn.place || flow.start || 'Start'))
                 : sn.role === 'end' ? (sn.place || flow.end || 'Cel')
                 : (sn.place || '');
-            schemeNodeName.set(sn.id, label);
+            schemeNodeName.set(sn.id, maskPlace(rawLabel));
         }
     }
 
@@ -7899,13 +7882,13 @@ function serializeMapForFeedback(flow) {
     }
 
     const bikes = rawBikes.map(p => ({
-        name: p.name || '',
-        from: p.from && p.from !== p.name ? p.from : '',
+        name: maskPlace(p.name || ''),
+        from: p.from && p.from !== p.name ? maskPlace(p.from) : '',
         at: typeof p.at === 'number' ? fmtClock(p.at) : '',
         bikes: typeof p.bikes === 'number' ? p.bikes : null,
         electric: typeof p.electric === 'number' ? p.electric : null,
         rides: (p.rides || []).map(r => ({
-            to: r.name || '',
+            to: maskPlace(r.name || ''),
             minutes: typeof r.sec === 'number' ? Math.round(r.sec / 60) : null,
             at: typeof r.at === 'number' ? fmtClock(r.at) : '',
         })),
@@ -7914,7 +7897,7 @@ function serializeMapForFeedback(flow) {
     const cars = rawCars.map(c => ({
         model: c.model || '',
         plate: c.plate || '',
-        from: c.from || '',
+        from: maskPlace(c.from || ''),
         at: typeof c.at === 'number' ? fmtClock(c.at) : '',
         arrival: typeof c.arrival === 'number' ? fmtClock(c.arrival) : '',
         drive_min: typeof c.drive_sec === 'number' ? Math.round(c.drive_sec / 60) : null,
@@ -7931,38 +7914,6 @@ function serializeMapForFeedback(flow) {
         if (flow.cars_dest_in_zone === false) out.cars_dest_in_zone = false;
     }
 
-    // Jeśli schemat blokowy jest włączony i pokazuje coś ponad mapę, dokładamy tylko tę różnicę.
-    if (scheme && setting('scheme-on')) {
-        const segKeys = new Set(segments.map(s => `${s.from}|${s.to}|${s.kind}|${s.num}`));
-        const extraEdges = [];
-        for (const e of (scheme.edges || [])) {
-            const from = schemeNodeName.get(e.from) || '';
-            const to = schemeNodeName.get(e.to) || '';
-            for (const l of (e.lines || [])) {
-                const key = `${from}|${to}|${l.kind || ''}|${l.num || ''}`;
-                if (!segKeys.has(key)) {
-                    extraEdges.push({from, to, kind: l.kind || '', num: l.num || ''});
-                }
-            }
-        }
-        const bareNodes = (scheme.nodes || [])
-            .filter(sn => sn.bare && sn.place)
-            .map(sn => sn.place);
-        const bikePairs = (scheme.pairs || [])
-            .filter(p => p.why === 'bike')
-            .map(p => ({
-                from: schemeNodeName.get(p.from) || p.station || '',
-                to: schemeNodeName.get(p.to) || p.station_to || '',
-                minutes: p.min,
-            }));
-        if (extraEdges.length || bareNodes.length || bikePairs.length) {
-            out.scheme_extra = {};
-            if (extraEdges.length) out.scheme_extra.edges = extraEdges;
-            if (bareNodes.length) out.scheme_extra.bare_nodes = bareNodes;
-            if (bikePairs.length) out.scheme_extra.bikes = bikePairs;
-        }
-    }
-
     return Object.keys(out).length ? out : null;
 }
 
@@ -7970,6 +7921,18 @@ function serializeMapForFeedback(flow) {
     celowo pomija m.in. „teraz", filtry, tryb z pokładu i pozycję z ◎. */
 collectSearchFeedback = () => {
     const routesEnabled = !$('routes-on') || $('routes-on').checked;
+    const gpsStart = hereIsStart();
+    const startRawName = gpsStart && lastFlow && typeof lastFlow.start === 'string'
+        ? lastFlow.start : '';
+    // Przy starcie z ◎ zgłoszenie nie może zdradzać dokładniejszych współrzędnych
+    // niż zaokrąglone „Skąd" (np. „Wybrany punkt (51.0720, 17.0921)" z 4 miejscami).
+    const maskPlace = text => {
+        if (typeof text !== 'string' || !text) return '';
+        if (!gpsStart) return text;
+        if (startRawName && text === startRawName) return 'start (◎)';
+        return text.replace(/Wybrany punkt \(-?\d+\.\d+,\s*-?\d+\.\d+\)/g, 'start (◎)');
+    };
+
     const search = {
         time: $('time').value,
         date: $('date').value,
@@ -8001,7 +7964,7 @@ collectSearchFeedback = () => {
             slack_min: $('onboard-slack') ? Number($('onboard-slack').value) : null,
             matched_at: (lastFlow && lastFlow.onboard && lastFlow.onboard.at) || '',
         };
-    } else if (hereIsStart()) {
+    } else if (gpsStart) {
         // Pozycję z ◎ zaokrąglamy do 3 miejsc (~110 × 70 m we Wrocławiu) już przed wysłaniem.
         search.from = {
             gps: true,
@@ -8044,7 +8007,7 @@ collectSearchFeedback = () => {
 
     const activeFlow = lastFlow || headlineFlow;
     const headline = serializeHeadlineForFeedback(activeFlow);
-    const mapData = serializeMapForFeedback(lastFlow);
+    const mapData = serializeMapForFeedback(lastFlow, maskPlace, gpsStart);
     if (headline) {
         search.headline = headline;
     } else if (!mapData && !journeys.length) {
@@ -8064,7 +8027,7 @@ collectSearchFeedback = () => {
             transfers: j.transfers,
             traficar: Boolean(j.traficar),
             selected: i === selectedJourney,
-            legs: (j.legs || []).map(serializeLegForFeedback),
+            legs: (j.legs || []).map(leg => serializeLegForFeedback(leg, maskPlace)),
         }));
     }
     return result;

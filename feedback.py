@@ -12,12 +12,15 @@ służy wyłącznie do ochrony przed zalewem i nigdy nie trafia do zgłoszenia.
 from datetime import datetime
 import json
 import math
+import re
 import threading
 import time
 import urllib.request
 
 import config
 import gtfs
+
+_GPS_POINT_RE = re.compile(r"Wybrany punkt \((-?\d+\.\d+),\s*(-?\d+\.\d+)\)")
 
 GITHUB_ISSUES_URL = "https://api.github.com/repos/Metal-Pipe-Org/Metal-Planner/issues"
 HTTP_TIMEOUT_SEC = 10
@@ -656,36 +659,6 @@ def _format_map_block(map_data, budget):
         if lines:
             sections.append(("**Auta Traficara na mapie:**", lines))
 
-    scheme_extra = map_data.get("scheme_extra")
-    if isinstance(scheme_extra, dict):
-        extra_lines = []
-        for e in (scheme_extra.get("edges") or [])[:MAX_MAP_SEGMENTS]:
-            if not isinstance(e, dict):
-                continue
-            frm = _clean_line(e.get("from"), 120)
-            to = _clean_line(e.get("to"), 120)
-            num = _clean_line(e.get("num"), 40)
-            kind_raw = e.get("kind")
-            mode = _MODE_LABELS.get(kind_raw, _clean_line(kind_raw, 30) if isinstance(kind_raw, str) else "") or "Linia"
-            if frm and to and num:
-                extra_lines.append(f"- {mode} **{num}**: {frm} → {to}")
-        bare = [_clean_line(b, 120) for b in (scheme_extra.get("bare_nodes") or [])[:50] if isinstance(b, str)]
-        bare = [b for b in bare if b]
-        if bare:
-            extra_lines.append("- Końce linii bez kropki przesiadki: " + ", ".join(bare))
-        for bp in (scheme_extra.get("bikes") or [])[:MAX_MAP_BIKES]:
-            if not isinstance(bp, dict):
-                continue
-            frm = _clean_line(bp.get("from"), 120)
-            to = _clean_line(bp.get("to"), 120)
-            mins = _clean_int(bp.get("minutes"))
-            if frm and to:
-                extra_lines.append(
-                    f"- Rower na schemacie: {frm} → {to}" + (f" ({mins} min)" if mins is not None else "")
-                )
-        if extra_lines:
-            sections.append(("**Dodatkowo na schemacie blokowym:**", extra_lines))
-
     if not sections:
         return ""
 
@@ -730,6 +703,25 @@ def _format_map_block(map_data, budget):
     if truncated:
         body += trunc_note
     return prefix + body + suffix
+
+
+def _mask_gps_start_points(text, gps_coords):
+    """Zastępuje w blokach mapy i propozycji etykietę „Wybrany punkt (lat, lon)”
+    odpowiadającą startowi z ◎ krótkim „start (◎)”, żeby nigdzie w zgłoszeniu
+    nie pojawiły się współrzędne dokładniejsze niż zaokrąglone „Skąd”."""
+    if not text or gps_coords is None:
+        return text
+    gps_lat, gps_lon = gps_coords
+
+    def _replace(match):
+        if gps_lat is None or gps_lon is None:
+            return "start (◎)"
+        lat, lon = float(match.group(1)), float(match.group(2))
+        if abs(lat - gps_lat) < 0.002 and abs(lon - gps_lon) < 0.002:
+            return "start (◎)"
+        return match.group(0)
+
+    return _GPS_POINT_RE.sub(_replace, text)
 
 
 def _format_journeys_block(journeys, budget):
@@ -795,6 +787,10 @@ def build_body(text, meta):
     search = meta.get("search") if isinstance(meta.get("search"), dict) else None
     gtfs_pkg = _clean_line(meta.get("gtfs_package"), 120)
 
+    gps_coords = None
+    if search is not None and isinstance(search.get("from"), dict) and search["from"].get("gps"):
+        gps_coords = (_clean_float(search["from"].get("lat")), _clean_float(search["from"].get("lon")))
+
     details = [
         f"- **Wersja:** {version}",
         f"- **Urządzenie:** {device}",
@@ -847,10 +843,16 @@ def build_body(text, meta):
 
     # Budżet 65536 znaków dzielą mapa i propozycje: najpierw mieści się mapa,
     # a propozycje ucinają się przed mapą.
-    map_block = _format_map_block(meta.get("map"), MAX_BODY_LEN - len(base))
-    journeys_block = _format_journeys_block(
-        meta.get("journeys"),
-        MAX_BODY_LEN - len(base) - len(map_block),
+    map_block = _mask_gps_start_points(
+        _format_map_block(meta.get("map"), MAX_BODY_LEN - len(base)),
+        gps_coords,
+    )
+    journeys_block = _mask_gps_start_points(
+        _format_journeys_block(
+            meta.get("journeys"),
+            MAX_BODY_LEN - len(base) - len(map_block),
+        ),
+        gps_coords,
     )
     return base + map_block + journeys_block
 
