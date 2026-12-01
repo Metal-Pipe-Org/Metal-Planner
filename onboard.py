@@ -522,13 +522,61 @@ def _active_trips(day, now_sec, trains=True):
     return out
 
 
+_index_cache = {"key": None, "data": None}
+
+
+def _day_index(day):
+    """Lekki indeks linii, kursów linii i kluczy przystanków dla `day`.
+
+    Budowany raz na egzemplarz `day`, żeby nie przemiatać 42 tys. kursów
+    i 1,1 mln połączeń przy każdej wpisanej literze."""
+    key = (id(day), len(day.trip_info), len(day.stops_by_alias_key), len(day.conns))
+    if _index_cache["key"] == key and _index_cache["data"] is not None:
+        return _index_cache["data"]
+    mpk = {}
+    train_set = {}
+    trips_by_line = {}
+    for trip in day.trip_info:
+        num, mode = _line_of(day, trip)
+        if mode == "train":
+            d = _digits(num)
+            if d:
+                train_set.setdefault(d, set()).add(num)
+                trips_by_line.setdefault((d, "train"), []).append(trip)
+        else:
+            cf = num.casefold()
+            mpk.setdefault(cf, (num, mode))
+            trips_by_line.setdefault((cf, mode), []).append(trip)
+    alias_entries = [
+        (ak, tuple(ak.split()), stop_ids)
+        for ak, stop_ids in day.stops_by_alias_key.items()
+    ]
+    data = {
+        "mpk": mpk,
+        "train_set": train_set,
+        "trips_by_line": trips_by_line,
+        "alias_entries": alias_entries,
+        "dirs": {},
+    }
+    _index_cache["key"] = key
+    _index_cache["data"] = data
+    return data
+
+
 def _line_direction_stops(day, num, mode):
     """Kierunki linii z dnia (bez SQLite): [(headsign, set(stop_id), trips), ...],
-    posortowane malejąco po liczbie kursów (jak w onboard.directions)."""
-    wanted_cf = num.casefold()
-    wanted_digits = _digits(num) if mode == "train" else None
+    posortowane malejąco po liczbie kursów (jak w onboard.directions).
+
+    Korzysta z gtfs.trip_conns zamiast przemiatać całą tablicę day.conns."""
+    idx = _day_index(day)
+    cache_key = (_digits(num) if mode == "train" else num.casefold(), mode)
+    cached = idx["dirs"].get(cache_key)
+    if cached is not None:
+        return cached
+
     dirs = {}  # key -> [headsign, set(stop_id), set(trip_id)]
     if mode == "train":
+        wanted_digits = cache_key[0]
         for trip, stops in getattr(day, "pkp_trip_stops", {}).items():
             t_num, t_mode = _line_of(day, trip)
             if t_mode != "train" or _digits(t_num) != wanted_digits:
@@ -541,33 +589,38 @@ def _line_direction_stops(day, num, mode):
                 if s in day.stop_names:
                     entry[1].add(s)
         if dirs:
-            return sorted(
+            out = sorted(
                 ((hs, sids, len(tids)) for hs, sids, tids in dirs.values()),
                 key=lambda d: (-d[2], d[0]),
             )
-    matching_trips = {
-        trip for trip in day.trip_info
-        if (lambda tn, tm: (tm == mode if mode else True)
-            and (_digits(tn) == wanted_digits if tm == "train" else tn.casefold() == wanted_cf)
-            )(*_line_of(day, trip))
-    }
-    if not matching_trips:
-        return []
-    for _d, _a, from_s, to_s, trip in day.conns:
-        if trip not in matching_trips:
+            idx["dirs"][cache_key] = out
+            return out
+
+    matching_trips = idx["trips_by_line"].get(cache_key, ())
+    if not matching_trips and mode is None:
+        cf = num.casefold()
+        matching_trips = [t for (k, _m), ts in idx["trips_by_line"].items() if k == cf for t in ts]
+    for trip in matching_trips:
+        conns = gtfs.trip_conns(day, trip)
+        if not conns:
             continue
         headsign = day.trip_info[trip][1]
         key = headsign.strip().casefold()
         entry = dirs.setdefault(key, [headsign, set(), set()])
         entry[2].add(trip)
-        if from_s in day.stop_names:
-            entry[1].add(from_s)
-        if to_s in day.stop_names:
-            entry[1].add(to_s)
-    return sorted(
+        first_s = day.conns[conns[0]][2]
+        if first_s in day.stop_names:
+            entry[1].add(first_s)
+        for ci in conns:
+            to_s = day.conns[ci][3]
+            if to_s in day.stop_names:
+                entry[1].add(to_s)
+    out = sorted(
         ((hs, sids, len(tids)) for hs, sids, tids in dirs.values()),
         key=lambda d: (-d[2], d[0]),
     )
+    idx["dirs"][cache_key] = out
+    return out
 
 
 def _nearest_stop_in(day, stop_ids, point):
@@ -597,7 +650,6 @@ def _merge_live(day, candidates, live_vehicles):
     for c in candidates:
         by_line.setdefault((c["num"].upper(), c["mode"]), []).append(c)
     matched_trips = set()
-    dir_cache = {}
     extra = []
 
     for v in live_vehicles:
@@ -648,13 +700,11 @@ def _merge_live(day, candidates, live_vehicles):
                     best_c["stop"] = chosen
                     best_c["stop_name"] = day.stop_names[chosen]
         elif v_to:
-            key = (v_line, v_kind)
-            if key not in dir_cache:
-                dir_cache[key] = _line_direction_stops(day, v_line, v_kind)
+            dirs = _line_direction_stops(day, v_line, v_kind)
             v_to_cf = v_to.casefold()
             stop_ids = set()
             canonical_headsign = v_to
-            for hs, sids, _cnt in dir_cache[key]:
+            for hs, sids, _cnt in dirs:
                 if hs.strip().casefold() == v_to_cf:
                     stop_ids |= sids
                     canonical_headsign = hs
@@ -690,18 +740,8 @@ def _merge_live(day, candidates, live_vehicles):
 
 def _day_lines(day, trains=True):
     """Zbiór linii dnia: (mpk_map, train_entries)."""
-    mpk = {}
-    train_set = {}
-    for trip in day.trip_info:
-        num, mode = _line_of(day, trip)
-        if mode == "train":
-            if trains:
-                d = _digits(num)
-                if d:
-                    train_set.setdefault(d, set()).add(num)
-        else:
-            mpk.setdefault(num.casefold(), (num, mode))
-    return mpk, train_set
+    idx = _day_index(day)
+    return idx["mpk"], (idx["train_set"] if trains else {})
 
 
 def _parse_query(day, query, trains=True):
@@ -749,24 +789,43 @@ def _parse_query(day, query, trains=True):
                 used.add(i)
                 break
 
-    rest = [tok for i, tok in enumerate(raw_tokens) if i not in used]
-    text_tokens = gtfs._alias_key(" ".join(rest)).split() if rest else []
+    rest_raw = [tok for i, tok in enumerate(raw_tokens) if i not in used]
+    # Para (znormalizowany token, oryginalny fragment) - żeby nierozpoznane słowa
+    # pokazać pasażerowi tak, jak je wpisał.
+    text_pairs = []
+    for raw in rest_raw:
+        for norm in gtfs._alias_key(raw).split():
+            text_pairs.append((norm, raw))
+    text_tokens = [p[0] for p in text_pairs]
     return {
         "line_token": line_token,
         "line_exact": line_exact,
         "train_digits": train_digits,
         "train_carrier": train_carrier,
         "text_tokens": text_tokens,
+        "text_pairs": text_pairs,
         "mpk": mpk,
         "train_set": train_set,
     }
 
 
+def _fast_word_score(query_word, target_word):
+    """Szybkie dopasowanie bez odległości edycyjnej (0 = brak)."""
+    if query_word == target_word:
+        return 1.0
+    if target_word.startswith(query_word):
+        return 0.9
+    if len(query_word) >= 3 and query_word in target_word:
+        return 0.75
+    return 0.0
+
+
 def _find_matching_stop_point(day, tokens):
     """Znajduje najlepszy przystanek w `day` pasujący do `tokens` (po _alias_key
-    i z tolerancją literówek). Zwraca ((lat, lon), score) albo (None, 0.0)."""
+    i z tolerancją literówek). Zwraca ((lat, lon), score, display_name) albo
+    (None, 0.0, None)."""
     if not tokens:
-        return None, 0.0
+        return None, 0.0, None
     joined = " ".join(tokens)
     exact_ids = day.stops_by_alias_key.get(joined)
     if exact_ids:
@@ -774,29 +833,59 @@ def _find_matching_stop_point(day, tokens):
         if coords:
             lat = sum(c[0] for c in coords) / len(coords)
             lon = sum(c[1] for c in coords) / len(coords)
-            return (lat, lon), 1.0
+            name = day.alias_display_name.get(joined) or day.stop_names.get(exact_ids[0])
+            return (lat, lon), 1.0, name
 
+    entries = _day_index(day)["alias_entries"]
+    n_tok = len(tokens)
+
+    # Przebieg 1 (szybki, bez literówek): dokładne / prefiks / podciąg.
     best_score = 0.0
+    best_key = None
     best_ids = None
-    for alias_key, stop_ids in day.stops_by_alias_key.items():
-        words = alias_key.split()
-        scores = _tokens_match_text(tokens, words)
-        if not scores or min(scores) <= 0.0:
+    for alias_key, words, stop_ids in entries:
+        total = 0.0
+        for tok in tokens:
+            s = max((_fast_word_score(tok, w) for w in words), default=0.0)
+            if s <= 0.0:
+                total = 0.0
+                break
+            total += s
+        if total <= 0.0:
             continue
-        score = sum(scores) / len(scores)
-        if len(words) == len(tokens):
-            score += 0.05
+        score = total / n_tok + (0.05 if len(words) == n_tok else 0.0)
         if score > best_score:
             best_score = score
+            best_key = alias_key
             best_ids = stop_ids
+
+    # Przebieg 2 (literówki): tylko gdy przebieg szybki nie znalazł pewnego trafienia.
+    if best_score < 0.75 and any(len(t) >= 4 for t in tokens):
+        for alias_key, words, stop_ids in entries:
+            total = 0.0
+            for tok in tokens:
+                s = max((_word_match_score(tok, w) for w in words), default=0.0)
+                if s <= 0.0:
+                    total = 0.0
+                    break
+                total += s
+            if total <= 0.0:
+                continue
+            score = total / n_tok + (0.05 if len(words) == n_tok else 0.0)
+            if score > best_score:
+                best_score = score
+                best_key = alias_key
+                best_ids = stop_ids
+
     if not best_ids:
-        return None, 0.0
+        return None, 0.0, None
     coords = [day.stop_coords[s] for s in best_ids if s in day.stop_coords]
     if not coords:
-        return None, 0.0
+        return None, 0.0, None
     lat = sum(c[0] for c in coords) / len(coords)
     lon = sum(c[1] for c in coords) / len(coords)
-    return (lat, lon), best_score
+    name = day.alias_display_name.get(best_key) or day.stop_names.get(best_ids[0])
+    return (lat, lon), best_score, name
 
 
 def _candidate_line_score(c, parsed):
@@ -925,21 +1014,103 @@ def _build_fictional_options(day, parsed, ref_point, existing_keys):
     return out
 
 
-def search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
-                    live_vehicles=None, trains=True, limit=SEARCH_LIMIT):
-    """Wyszukiwanie pojazdu, w którym siedzi pasażer (#477).
+def _build_parsed_meta(day, query, parsed, results, stop_point_for, user_point, used_stop_in_search):
+    """Składa linijkę „co rozpoznało” (#477 pkt 3) z tego, czego wyszukiwarka
+    faktycznie użyła (bez osobnego zgadywania)."""
+    if not query:
+        return None
+    if parsed["line_token"]:
+        line = parsed["line_token"]
+        line_kind = "line"
+    elif parsed["train_digits"]:
+        carrier = parsed["train_carrier"]
+        line = f"{carrier} {parsed['train_digits']}".strip()
+        line_kind = "train"
+    else:
+        line = None
+        line_kind = None
 
-    Łączy kursy jadące teraz z rozkładu oraz pozycje na żywo. Wpis może
-    łączyć linię (lub numer pociągu), kierunek i nazwę przystanku w dowolnej
-    kolejności, bez polskich znaków i z literówkami. Gdy trafnych wyników
-    jest mało, a wpis zawiera linię, dokłada na końcu wyszarzone opcje
-    fikcyjne dla najbliższego przystanku tej linii.
-    """
+    text_pairs = parsed["text_pairs"]
+    headsign = None
+    consumed_idx = set()
+
+    # 1. Kierunek: sprawdzamy, które słowa wpisu pasowały do kierunku linii
+    # (z kierunków rozpoznanej linii albo z najlepszego wyniku).
+    if text_pairs:
+        dir_names = []
+        if parsed["line_token"] and parsed["line_exact"]:
+            num, mode = parsed["mpk"][parsed["line_token"].casefold()]
+            dir_names = [hs for hs, _, _ in _line_direction_stops(day, num, mode)]
+        elif results:
+            dir_names = [results[0]["headsign"]]
+        best_hs = None
+        best_hits = []
+        best_sum = 0.0
+        for hs in dir_names:
+            hs_words = gtfs._alias_key(hs).split()
+            hits = []
+            total = 0.0
+            for i, (norm, _raw) in enumerate(text_pairs):
+                s = max((_word_match_score(norm, w) for w in hs_words), default=0.0)
+                if s > 0:
+                    hits.append(i)
+                    total += s
+            if total > best_sum:
+                best_sum = total
+                best_hs = hs
+                best_hits = hits
+        if best_hs is not None:
+            headsign = best_hs
+            consumed_idx.update(best_hits)
+
+    # 2. Przystanek z pozostałych słów (lub całości, jeśli nic nie było kierunkiem).
+    rem_pairs = [(i, norm, raw) for i, (norm, raw) in enumerate(text_pairs) if i not in consumed_idx]
+    stop_name = None
+    if rem_pairs:
+        rem_tokens = [norm for _, norm, _ in rem_pairs]
+        sp_point, _sp_score, sp_name = stop_point_for(rem_tokens)
+        if sp_point is not None:
+            stop_name = sp_name
+            consumed_idx.update(i for i, _, _ in rem_pairs)
+        else:
+            # Częściowe rozpoznanie: może część słów to przystanek, a reszta nieznana.
+            best_sub = None
+            for i, norm, _raw in rem_pairs:
+                p, sc, nm = stop_point_for([norm])
+                if p is not None and (best_sub is None or sc > best_sub[0]):
+                    best_sub = (sc, i, nm)
+            if best_sub is not None:
+                stop_name = best_sub[2]
+                consumed_idx.add(best_sub[1])
+
+    # 3. Nierozpoznane słowa (zachowując kolejność i unikalność oryginalnych słów).
+    unknown = []
+    seen_raw = set()
+    for i, (_norm, raw) in enumerate(text_pairs):
+        if i not in consumed_idx and raw not in seen_raw:
+            seen_raw.add(raw)
+            unknown.append(raw)
+
+    # 4. Czy lista użyła lokalizacji pasażera (gdy nie ma przystanku z wpisu).
+    near_me = user_point is not None and not (stop_name is not None or used_stop_in_search)
+
+    return {
+        "line": line,
+        "line_kind": line_kind,
+        "headsign": headsign,
+        "stop": stop_name,
+        "unknown": unknown,
+        "near_me": near_me,
+    }
+
+
+def _search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
+                     live_vehicles=None, trains=True, limit=SEARCH_LIMIT):
     query = (query or "").strip()
     user_point = (lat, lon) if lat is not None and lon is not None else None
 
     if not query and user_point is None:
-        return []
+        return [], None
 
     candidates = _active_trips(day, now_sec, trains=trains)
     candidates = _merge_live(day, candidates, live_vehicles)
@@ -947,8 +1118,7 @@ def search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
     parsed = _parse_query(day, query, trains=trains)
     text_tokens = parsed["text_tokens"]
 
-    query_stop_point, query_stop_score = _find_matching_stop_point(day, text_tokens)
-    stop_cache = {tuple(text_tokens): (query_stop_point, query_stop_score)}
+    stop_cache = {}
 
     def stop_point_for(tokens):
         key = tuple(tokens)
@@ -956,7 +1126,12 @@ def search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
             stop_cache[key] = _find_matching_stop_point(day, tokens)
         return stop_cache[key]
 
+    query_stop_point, query_stop_score, _query_stop_name = (
+        stop_point_for(text_tokens) if text_tokens else (None, 0.0, None)
+    )
+
     scored = []
+    used_stop_any = False
     for c in candidates:
         line_score = _candidate_line_score(c, parsed)
         if line_score <= 0:
@@ -976,13 +1151,15 @@ def search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
             else:
                 stop_words = gtfs._alias_key(c["stop_name"]).split()
                 sn_scores = _tokens_match_text(rem_tokens, stop_words)
-                sp_point, sp_score = stop_point_for(rem_tokens)
+                sp_point, sp_score, _sp_name = stop_point_for(rem_tokens)
                 direct_ok = bool(sn_scores) and min(sn_scores) > 0
                 near_ok = (sp_point is not None and c_point is not None
                            and gtfs._haversine_m(c_point[0], c_point[1], sp_point[0], sp_point[1]) <= NEAR_STOP_M)
                 if not direct_ok and not near_ok:
                     continue
                 used_stop_point = sp_point
+                if sp_point is not None:
+                    used_stop_any = True
                 matched_hs = [sc for sc in hs_scores if sc > 0]
                 part_stop = (sum(sn_scores) / len(sn_scores) + 0.1) if direct_ok else sp_score * 0.9
                 parts = matched_hs + [part_stop] * len(rem_tokens)
@@ -1053,4 +1230,26 @@ def search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
             fictional = _build_fictional_options(day, parsed, fictional_ref, seen)
             results.extend(fictional)
 
+    meta = _build_parsed_meta(day, query, parsed, results, stop_point_for, user_point, used_stop_any)
+    return results, meta
+
+
+def search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
+                    live_vehicles=None, trains=True, limit=SEARCH_LIMIT):
+    """Wyszukiwanie pojazdu, w którym siedzi pasażer (#477)."""
+    results, _meta = _search_vehicles(
+        day, query=query, now_sec=now_sec, lat=lat, lon=lon,
+        live_vehicles=live_vehicles, trains=trains, limit=limit,
+    )
     return results
+
+
+def search_vehicles_meta(day, query="", now_sec=0, lat=None, lon=None,
+                         live_vehicles=None, trains=True, limit=SEARCH_LIMIT):
+    """Jak search_vehicles, ale zwraca też słownik `parsed` pod linijkę
+    „co rozpoznało” (#477 pkt 3)."""
+    results, meta = _search_vehicles(
+        day, query=query, now_sec=now_sec, lat=lat, lon=lon,
+        live_vehicles=live_vehicles, trains=trains, limit=limit,
+    )
+    return {"vehicles": results, "parsed": meta}

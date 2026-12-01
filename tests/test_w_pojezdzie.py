@@ -598,3 +598,32 @@ def test_opcje_fikcyjne_gdy_malo_trafnych_wynikow():
     kierunki = {w["headsign"] for w in bez_kierunku if w["fictional"]}
     assert kierunki == {"BISKUPIN", "TARNOGAJ"}
 
+
+def test_linijka_co_rozpoznalo():
+    """Punkt 3: linijka pod polem mówi dokładnie, co wyszukiwarka rozpoznała
+    jako linię, kierunek, przystanek, słowa nierozpoznane i użycie lokalizacji."""
+    day = _dzien_szukania()
+    now = 595
+    grunw = (51.111, 17.060)
+
+    pelny = onboard.search_vehicles_meta(
+        day, "16 Tarnogaj pl. Grunwaldzki", now_sec=now, lat=grunw[0], lon=grunw[1]
+    )["parsed"]
+    assert pelny["line"] == "16"
+    assert pelny["headsign"] == "TARNOGAJ"
+    assert pelny["stop"] == "PL. GRUNWALDZKI"
+    assert pelny["unknown"] == []
+    assert pelny["near_me"] is False
+
+    z_nieznanym = onboard.search_vehicles_meta(
+        day, "16 nieznane", now_sec=now, lat=grunw[0], lon=grunw[1]
+    )["parsed"]
+    assert z_nieznanym["line"] == "16"
+    assert z_nieznanym["unknown"] == ["nieznane"]
+    assert z_nieznanym["near_me"] is True
+
+    # Przy pustym polu linijki nie ma.
+    puste = onboard.search_vehicles_meta(day, "", now_sec=now, lat=grunw[0], lon=grunw[1])
+    assert puste["parsed"] is None
+
+
