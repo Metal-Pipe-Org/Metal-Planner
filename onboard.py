@@ -1162,13 +1162,15 @@ def _parsed_line(query, reading, near_me):
     }
 
 
-def _search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
-                     live_vehicles=None, trains=True, limit=SEARCH_LIMIT):
+def search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
+                    live_vehicles=None, trains=True, limit=SEARCH_LIMIT):
+    """Wyszukiwanie pojazdu, w którym siedzi pasażer (#477): pasujące
+    pojazdy i słownik `parsed` pod linijkę „co rozpoznało” (#477 pkt 3)."""
     query = (query or "").strip()
     user_point = (lat, lon) if lat is not None and lon is not None else None
 
     if not query and user_point is None:
-        return [], None
+        return {"vehicles": [], "parsed": None}
 
     candidates = _active_trips(day, now_sec, trains=trains)
     candidates = _merge_live(day, candidates, live_vehicles)
@@ -1177,7 +1179,7 @@ def _search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
     stop_point = reading["stop_point"]
     if query and not (reading["line_token"] or reading["train_digits"]
                       or reading["headsign"] or stop_point):
-        return [], _parsed_line(query, reading, False)
+        return {"vehicles": [], "parsed": _parsed_line(query, reading, False)}
 
     # Wpisany przystanek wygrywa z lokalizacją: według niego układa się
     # lista i przy nim stają opcje fikcyjne.
@@ -1246,25 +1248,4 @@ def _search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
     # Lokalizacja pasażera działa tylko wtedy, gdy wpis nie ma przystanku:
     # wtedy według niej ułożona jest lista i postawione opcje fikcyjne.
     near_me = user_point is not None and stop_point is None and bool(results)
-    return results, _parsed_line(query, reading, near_me)
-
-
-def search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
-                    live_vehicles=None, trains=True, limit=SEARCH_LIMIT):
-    """Wyszukiwanie pojazdu, w którym siedzi pasażer (#477)."""
-    results, _meta = _search_vehicles(
-        day, query=query, now_sec=now_sec, lat=lat, lon=lon,
-        live_vehicles=live_vehicles, trains=trains, limit=limit,
-    )
-    return results
-
-
-def search_vehicles_meta(day, query="", now_sec=0, lat=None, lon=None,
-                         live_vehicles=None, trains=True, limit=SEARCH_LIMIT):
-    """Jak search_vehicles, ale zwraca też słownik `parsed` pod linijkę
-    „co rozpoznało” (#477 pkt 3)."""
-    results, meta = _search_vehicles(
-        day, query=query, now_sec=now_sec, lat=lat, lon=lon,
-        live_vehicles=live_vehicles, trains=trains, limit=limit,
-    )
-    return {"vehicles": results, "parsed": meta}
+    return {"vehicles": results, "parsed": _parsed_line(query, reading, near_me)}

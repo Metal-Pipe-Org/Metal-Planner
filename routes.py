@@ -439,7 +439,7 @@ def init_routes(app):
                 live = vehicles.get_vehicles()
             except (OSError, ValueError, FileNotFoundError):
                 live = None
-        return jsonify(onboard.search_vehicles_meta(
+        return jsonify(onboard.search_vehicles(
             day,
             query=request.args.get("q", ""),
             now_sec=now_sec,

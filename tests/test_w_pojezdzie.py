@@ -530,20 +530,20 @@ def test_szukanie_dowolna_kolejnosc_i_literowki():
     now = 595
 
     for q in ("16 Biskupin", "Biskupin 16", "16 Biskupn"):
-        wyniki = onboard.search_vehicles(day, q, now_sec=now)
+        wyniki = onboard.search_vehicles(day, q, now_sec=now)["vehicles"]
         real = [w for w in wyniki if not w["fictional"]]
         assert real and real[0]["num"] == "16" and real[0]["headsign"] == "BISKUPIN", q
 
     for q in ("16 pl. Grunwaldzki", "plac grunwalzki 16"):
-        wyniki = onboard.search_vehicles(day, q, now_sec=now)
+        wyniki = onboard.search_vehicles(day, q, now_sec=now)["vehicles"]
         real = [w for w in wyniki if not w["fictional"]]
         assert real and real[0]["num"] == "16" and real[0]["stop"] == "GRUNW_B", q
 
-    galeria = onboard.search_vehicles(day, "Galeria 113", now_sec=now)
+    galeria = onboard.search_vehicles(day, "Galeria 113", now_sec=now)["vehicles"]
     assert galeria and galeria[0]["num"] == "113" and galeria[0]["headsign"] == "GALERIA DOMINIKAŃSKA"
 
     for q in ("64402", "KD 644"):
-        pociag = onboard.search_vehicles(day, q, now_sec=now)
+        pociag = onboard.search_vehicles(day, q, now_sec=now)["vehicles"]
         assert pociag and pociag[0]["mode"] == "train" and "64402" in pociag[0]["num"], q
 
 
@@ -555,8 +555,8 @@ def test_szukanie_kolejnosc_lokalizacja_i_dane_na_zywo():
     grunw = (51.111, 17.060)
 
     # Puste pole bez lokalizacji nic nie zwraca; z lokalizacją daje pojazdy w pobliżu.
-    assert onboard.search_vehicles(day, "", now_sec=now) == []
-    blisko = onboard.search_vehicles(day, "", now_sec=now, lat=grunw[0], lon=grunw[1])
+    assert onboard.search_vehicles(day, "", now_sec=now)["vehicles"] == []
+    blisko = onboard.search_vehicles(day, "", now_sec=now, lat=grunw[0], lon=grunw[1])["vehicles"]
     assert blisko and blisko[0]["num"] == "16" and blisko[0]["stop"] == "GRUNW_B"
 
     # Dane na żywo potwierdzają kurs i nadpisują jego położenie (przesuwają
@@ -568,7 +568,7 @@ def test_szukanie_kolejnosc_lokalizacja_i_dane_na_zywo():
         "stale": False,
     }]
     # Bez lokalizacji: kurs potwierdzony na żywo stoi przed samym rozkładem.
-    bez_gps = onboard.search_vehicles(day, "16", now_sec=now, live_vehicles=live)
+    bez_gps = onboard.search_vehicles(day, "16", now_sec=now, live_vehicles=live)["vehicles"]
     assert bez_gps[0]["live"] is True
     assert any(not w["live"] for w in bez_gps[1:])
 
@@ -582,7 +582,7 @@ def test_opcje_fikcyjne_gdy_malo_trafnych_wynikow():
     now = 2000
     grunw = (51.111, 17.060)
 
-    z_kierunkiem = onboard.search_vehicles(day, "16 Biskupin", now_sec=now, lat=grunw[0], lon=grunw[1])
+    z_kierunkiem = onboard.search_vehicles(day, "16 Biskupin", now_sec=now, lat=grunw[0], lon=grunw[1])["vehicles"]
     assert len(z_kierunkiem) == 1
     fic = z_kierunkiem[0]
     assert fic["fictional"] is True
@@ -594,7 +594,7 @@ def test_opcje_fikcyjne_gdy_malo_trafnych_wynikow():
     assert "error" not in ride and ride["late_sec"] > 0
 
     # Bez kierunku: po jednej opcji fikcyjnej na każdy kierunek linii 16.
-    bez_kierunku = onboard.search_vehicles(day, "16", now_sec=now, lat=grunw[0], lon=grunw[1])
+    bez_kierunku = onboard.search_vehicles(day, "16", now_sec=now, lat=grunw[0], lon=grunw[1])["vehicles"]
     kierunki = {w["headsign"] for w in bez_kierunku if w["fictional"]}
     assert kierunki == {"BISKUPIN", "TARNOGAJ"}
 
@@ -606,7 +606,7 @@ def test_linijka_co_rozpoznalo():
     now = 595
     grunw = (51.111, 17.060)
 
-    pelny = onboard.search_vehicles_meta(
+    pelny = onboard.search_vehicles(
         day, "16 Tarnogaj pl. Grunwaldzki", now_sec=now, lat=grunw[0], lon=grunw[1]
     )["parsed"]
     assert pelny["line"] == "16"
@@ -615,7 +615,7 @@ def test_linijka_co_rozpoznalo():
     assert pelny["unknown"] == []
     assert pelny["near_me"] is False
 
-    z_nieznanym = onboard.search_vehicles_meta(
+    z_nieznanym = onboard.search_vehicles(
         day, "16 nieznane", now_sec=now, lat=grunw[0], lon=grunw[1]
     )["parsed"]
     assert z_nieznanym["line"] == "16"
@@ -623,7 +623,7 @@ def test_linijka_co_rozpoznalo():
     assert z_nieznanym["near_me"] is True
 
     # Przy pustym polu linijki nie ma.
-    puste = onboard.search_vehicles_meta(day, "", now_sec=now, lat=grunw[0], lon=grunw[1])
+    puste = onboard.search_vehicles(day, "", now_sec=now, lat=grunw[0], lon=grunw[1])
     assert puste["parsed"] is None
 
 
@@ -636,7 +636,7 @@ def test_wpisany_przystanek_stawia_opcje_fikcyjna_i_jest_w_linijce():
     now = 2000
     krzyki = (51.072, 17.008)
 
-    z_przystankiem = onboard.search_vehicles_meta(
+    z_przystankiem = onboard.search_vehicles(
         day, "16 tarnogaj, pl. grunwaldzki", now_sec=now, lat=krzyki[0], lon=krzyki[1]
     )
     fic = [w for w in z_przystankiem["vehicles"] if w["fictional"]]
@@ -645,7 +645,7 @@ def test_wpisany_przystanek_stawia_opcje_fikcyjna_i_jest_w_linijce():
     assert (linijka["headsign"], linijka["stop"]) == ("TARNOGAJ", "PL. GRUNWALDZKI")
     assert linijka["unknown"] == [] and linijka["near_me"] is False
 
-    bez_przystanku = onboard.search_vehicles_meta(
+    bez_przystanku = onboard.search_vehicles(
         day, "16 tarnogaj", now_sec=now, lat=krzyki[0], lon=krzyki[1]
     )
     fic = [w for w in bez_przystanku["vehicles"] if w["fictional"]]
@@ -663,20 +663,20 @@ def test_wynik_stoi_na_mapie_ze_strzalka_w_strone_nastepnego_przystanku():
     grunw_b, biskupin = day.stop_coords["GRUNW_B"], day.stop_coords["BISKUPIN"]
     w_strone_biskupina = round(vehicles._bearing(grunw_b, biskupin))
 
-    z_rozkladu = onboard.search_vehicles(day, "16 Biskupin pl. Grunwaldzki", now_sec=595)[0]
+    z_rozkladu = onboard.search_vehicles(day, "16 Biskupin pl. Grunwaldzki", now_sec=595)["vehicles"][0]
     assert not z_rozkladu["live"] and z_rozkladu["stop"] == "GRUNW_B"
     assert (z_rozkladu["lat"], z_rozkladu["lon"]) == grunw_b
     assert z_rozkladu["heading"] == w_strone_biskupina
 
     fikcyjna = onboard.search_vehicles(day, "16 Biskupin", now_sec=2000,
-                                       lat=grunw_b[0], lon=grunw_b[1])[0]
+                                       lat=grunw_b[0], lon=grunw_b[1])["vehicles"][0]
     assert fikcyjna["fictional"] and fikcyjna["stop"] == "GRUNW_B"
     assert (fikcyjna["lat"], fikcyjna["lon"]) == grunw_b
     assert fikcyjna["heading"] == w_strone_biskupina
 
     live = [{"line": "16", "kind": "tram", "lat": 51.1105, "lon": 17.0602,
              "to": "BISKUPIN", "next": "PL. GRUNWALDZKI", "heading": 42, "stale": False}]
-    na_zywo = onboard.search_vehicles(day, "16", now_sec=595, live_vehicles=live)[0]
+    na_zywo = onboard.search_vehicles(day, "16", now_sec=595, live_vehicles=live)["vehicles"][0]
     assert na_zywo["live"]
     assert (na_zywo["lat"], na_zywo["lon"], na_zywo["heading"]) == (51.1105, 17.0602, 42)
 
