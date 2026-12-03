@@ -735,8 +735,9 @@
       z opisem. Ustawienie z polem `obsolete` dostaje tu samo tag „obsolete"
       (pole `dev` zostaje: takie ustawienie widać nadal tylko w trybie
       deweloperskim), klikalny znaczek „obsolete" z odnośnikiem do zgłoszenia
-      (`data-issue-url`, znaczek dokłada app.js), a po miesiącu od daty wiersz
-      zostaje w DOM, ale jest schowany (`data-expired`), a jego zapamiętana
+      (`data-issue-url`, znaczek dokłada app.js) i datą zniknięcia
+      (`data-obsolete`, „DD.MM"), a po miesiącu od dnia, w którym serwer pierwszy
+      raz wystartował z tym oznaczeniem, wiersz zostaje w DOM, ale jest schowany (`data-expired`), a jego zapamiętana
       wartość nie działa.
 
       Grupa z nagłówkiem w ⚙ powstaje od 3 ustawień z tym samym tagiem;
@@ -758,7 +759,7 @@
     {% macro dev(id) -%}{% if settings[id].dev %} dev-only{% endif %}{%- endmacro %}
     {% macro attrs(id) -%}
         data-setting="{{ id }}" data-labels="{{ settings[id].labels }}"
-        {%- if settings[id].obsolete %} data-obsolete="{{ settings[id].obsolete }}" data-issue-url="{{ settings[id].issue_url }}"{% endif %}
+        {%- if settings[id].obsolete %} data-obsolete="{{ settings[id].expires }}" data-issue-url="{{ settings[id].issue_url }}"{% endif %}
         {%- if settings[id].expired %} data-expired hidden{% endif %}
     {%- endmacro %}
     {% macro name(id) -%}{{ settings[id].name }}{%- endmacro %}

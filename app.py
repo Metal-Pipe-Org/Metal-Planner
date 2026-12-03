@@ -13,6 +13,7 @@ import warmup
 from mcp_server import init_mcp
 from nowosci import init_nowosci
 from routes import init_routes
+from settings_registry import obsolete_since_start
 
 # Python nie zna tego rozszerzenia, a manifest podany jako octet-stream bywa
 # przez przeglądarki ignorowany.
@@ -34,6 +35,8 @@ init_routes(app)
 # Endpoint MCP pod /mcp - te same dane co /api/*, dla Claude'a (mcp_server.py).
 init_mcp(app)
 init_nowosci(app)
+# Miesiąc przestarzałych ustawień liczy się od startu, nie od pierwszego wejścia na stronę.
+obsolete_since_start()
 
 if __name__ == "__main__":
     # Odświeżenie rozkładu przy starcie - tylko dla uruchomienia lokalnego.

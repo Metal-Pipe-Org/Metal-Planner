@@ -37,6 +37,8 @@ def _bledy(wartosc, schema, sciezka="$"):
     if not isinstance(wartosc, typy[schema["type"]]):
         return [f"{sciezka}: zły typ"]
     bledy = []
+    if "const" in schema and wartosc != schema["const"]:
+        bledy.append(f"{sciezka}: ma być {schema['const']}")
     if isinstance(wartosc, str):
         if len(wartosc) < schema.get("minLength", 0):
             bledy.append(f"{sciezka}: pusty napis")
@@ -81,10 +83,11 @@ def test_schema_odrzuca_bledne_wpisy():
         return {"settings": [{**dobry, **zmiany}]}
 
     assert _bledy(wpis(), schema) == []
-    assert _bledy(wpis(obsolete="2026-11-15"), schema) == []
+    assert _bledy(wpis(obsolete=True), schema) == []
     assert _bledy(wpis(dev=True), schema) == []
     assert _bledy(wpis(dev="tak"), schema)
-    assert _bledy(wpis(obsolete="15.11.2026"), schema)
+    assert _bledy(wpis(obsolete="2026-11-15"), schema)
+    assert _bledy(wpis(obsolete=False), schema)
     assert _bledy(wpis(nieznane=1), schema)
     assert _bledy({"settings": [{"id": "x", "name": "X"}]}, schema)
 
@@ -102,11 +105,9 @@ def test_dev_jest_osobnym_polem_i_nie_ma_go_w_tagach():
         assert wpis.get("dev", True) is True, f"{wpis['id']}: brak pola dev znaczy false, nie wpisuj false"
 
 
-def test_obsolete_ma_poprawna_date():
+def test_obsolete_to_tylko_true():
     for wpis in settings_registry.load():
-        if "obsolete" in wpis:
-            assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", wpis["obsolete"]), wpis
-            date.fromisoformat(wpis["obsolete"])
+        assert wpis.get("obsolete", True) is True, wpis
 
 
 def test_teksty_na_stronie_pochodza_z_rejestru():
@@ -115,6 +116,12 @@ def test_teksty_na_stronie_pochodza_z_rejestru():
     assert 'data-tip="Odjazdy, na które już nie zdążysz' in html
     assert re.search(r'class="[^"]*dev-only[^"]*" data-setting="zone-button" data-labels="Traficar"', html)
     assert 'data-setting="tt-past" data-labels="Przystanki, Czas"' in html
+
+
+@pytest.fixture(autouse=True)
+def zapis_obsolete(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings_registry, "OBSOLETE_SINCE_PATH", tmp_path / "obsolete-od.json")
+    return tmp_path / "obsolete-od.json"
 
 
 @pytest.fixture
@@ -134,7 +141,7 @@ def test_nowy_tag_trafia_do_etykiet_bez_zmian_w_kodzie(rejestr):
 
 
 def test_obsolete_ignoruje_zwykle_tagi_ale_nie_dev(rejestr):
-    rejestr({"id": "x", "name": "X", "tags": ["Mapa"], "dev": True, "obsolete": "2026-11-15"})
+    rejestr({"id": "x", "name": "X", "tags": ["Mapa"], "dev": True, "obsolete": True})
     widok = settings_registry.view(date(2026, 11, 15))["x"]
     assert widok["labels"] == "obsolete"
     assert widok["dev"] is True
@@ -147,14 +154,42 @@ def test_obsolete_ignoruje_zwykle_tagi_ale_nie_dev(rejestr):
     }
 
 
+def test_pierwszy_start_zapisuje_dzisiejszy_dzien(rejestr, zapis_obsolete):
+    rejestr({"id": "x", "name": "X", "obsolete": True})
+    settings_registry.view(date(2026, 11, 15))
+    assert json.loads(zapis_obsolete.read_text()) == {"x": "2026-11-15"}
+
+
+def test_kolejny_start_nie_przesuwa_zapisanego_dnia(rejestr, zapis_obsolete):
+    rejestr({"id": "x", "name": "X", "obsolete": True})
+    settings_registry.view(date(2026, 11, 15))
+    settings_registry.view(date(2026, 11, 20))
+    assert json.loads(zapis_obsolete.read_text()) == {"x": "2026-11-15"}
+
+
+def test_ponowne_oznaczenie_liczy_miesiac_od_nowa(rejestr):
+    rejestr({"id": "x", "name": "X", "obsolete": True})
+    settings_registry.view(date(2026, 11, 15))
+    rejestr({"id": "x", "name": "X"})
+    settings_registry.view(date(2026, 11, 20))
+    rejestr({"id": "x", "name": "X", "obsolete": True})
+    assert settings_registry.view(date(2026, 12, 20))["x"]["expired"] is False
+
+
 @pytest.mark.parametrize("dzis,znika", [
     (date(2026, 12, 14), False),
     (date(2026, 12, 15), True),
     (date(2027, 1, 20), True),
 ])
-def test_obsolete_znika_z_menu_po_miesiacu(rejestr, dzis, znika):
-    rejestr({"id": "x", "name": "X", "tags": ["Mapa"], "obsolete": "2026-11-15"})
+def test_obsolete_znika_z_menu_po_miesiacu_od_zapisanego_dnia(rejestr, dzis, znika):
+    rejestr({"id": "x", "name": "X", "tags": ["Mapa"], "obsolete": True})
+    settings_registry.view(date(2026, 11, 15))
     assert settings_registry.view(dzis)["x"]["expired"] is znika
+
+
+def test_znaczek_mowi_kiedy_ustawienie_zniknie(rejestr):
+    rejestr({"id": "x", "name": "X", "obsolete": True})
+    assert settings_registry.view(date(2026, 12, 3))["x"]["expires"] == "03.01"
 
 
 def test_miesiac_na_koncu_miesiaca():
@@ -162,35 +197,32 @@ def test_miesiac_na_koncu_miesiaca():
     assert settings_registry.one_month_later(date(2026, 12, 20)) == date(2027, 1, 20)
 
 
-def _strona_z_obsolete(monkeypatch, dzis):
+def _strona_z_obsolete(monkeypatch, dzis, id="tt-past"):
     wpisy = settings_registry.load()
     for wpis in wpisy:
-        if wpis["id"] == "tt-past":
-            wpis["obsolete"] = "2026-11-15"
+        if wpis["id"] == id:
+            wpis["obsolete"] = True
     monkeypatch.setattr(settings_registry, "load", lambda: wpisy)
+    settings_registry.view(date(2026, 11, 15))
     return _strona(dzis=dzis)
 
 
 def test_strona_obsolete_widoczny_z_odnosnikiem_potem_schowany(monkeypatch):
     html = _strona_z_obsolete(monkeypatch, date(2026, 11, 15))
     wiersz = re.search(r'<label[^>]*data-setting="tt-past"[^>]*>', html).group(0)
-    assert 'data-obsolete="2026-11-15"' in wiersz and "hidden" not in wiersz
+    assert 'data-obsolete="15.12"' in wiersz and "hidden" not in wiersz
     assert "dev-only" not in wiersz, "tt-past nie jest deweloperskie"
     assert re.search(r'data-issue-url="https://github.com/Metal-Pipe-Org/Metal-Planner/issues/new\?title=', wiersz)
     assert "obsolete-info" not in html
-    html = _strona_z_obsolete(monkeypatch, date(2026, 12, 20))
+    html = _strona(dzis=date(2026, 12, 20))
     wiersz = re.search(r'<label[^>]*data-setting="tt-past"[^>]*>', html).group(0)
     assert "data-expired" in wiersz and "hidden" in wiersz
 
 
 def test_strona_dev_i_obsolete_niesie_oba_znaczniki(monkeypatch):
-    wpisy = settings_registry.load()
-    for wpis in wpisy:
-        if wpis["id"] == "transfer-gain":
-            wpis["obsolete"] = "2026-11-15"
-    monkeypatch.setattr(settings_registry, "load", lambda: wpisy)
-    wiersz = re.search(r'<div[^>]*data-setting="transfer-gain"[^>]*>', _strona(dzis=date(2026, 11, 15))).group(0)
-    assert "dev-only" in wiersz and 'data-obsolete="2026-11-15"' in wiersz
+    html = _strona_z_obsolete(monkeypatch, date(2026, 11, 15), "transfer-gain")
+    wiersz = re.search(r'<div[^>]*data-setting="transfer-gain"[^>]*>', html).group(0)
+    assert "dev-only" in wiersz and 'data-obsolete="15.12"' in wiersz
     kod = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
     assert re.search(r"if \(row\.classList\.contains\('dev-only'\)\) tags\.push\('DEV'\);\s*if \(row\.dataset\.obsolete !== undefined\) tags\.push\('obsolete'\);", kod)
 

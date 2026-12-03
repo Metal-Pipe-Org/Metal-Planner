@@ -11,7 +11,6 @@ import json
 import os
 import re
 from collections import Counter
-from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -281,11 +280,12 @@ def test_nazwy_data_setting_sa_unikalne():
     assert not powtorzone, f"te same data-setting w kilku wierszach: {powtorzone}"
 
 
-def test_licznik_przestarzalych_w_innych_niz_domyslne(adres, przegladarka, monkeypatch):
+def test_licznik_przestarzalych_w_innych_niz_domyslne(adres, przegladarka, monkeypatch, tmp_path):
+    monkeypatch.setattr(settings_registry, "OBSOLETE_SINCE_PATH", tmp_path / "obsolete-od.json")
     wpisy = settings_registry.load()
     for wpis in wpisy:
         if wpis["id"] in ("tt-past", "scheme-on"):
-            wpis["obsolete"] = date.today().isoformat()
+            wpis["obsolete"] = True
     monkeypatch.setattr(settings_registry, "load", lambda: wpisy)
     context, page = _otworz(przegladarka, adres)
     try:

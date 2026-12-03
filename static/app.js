@@ -9304,7 +9304,7 @@ for (const row of settingsRows) {
     for (const tag of tags) {
         const badge = document.createElement(tag === 'DEV' ? 'span' : 'a');
         badge.className = tag === 'DEV' ? 'dev-badge' : 'dev-badge obsolete-badge';
-        badge.textContent = tag;
+        badge.textContent = tag === 'obsolete' ? `znika ${row.dataset.obsolete}` : tag;
         if (tag === 'obsolete') {
             badge.href = row.dataset.issueUrl;
             badge.target = '_blank';
