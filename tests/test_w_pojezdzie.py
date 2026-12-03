@@ -652,3 +652,30 @@ def test_wpisany_przystanek_stawia_opcje_fikcyjna_i_jest_w_linijce():
     assert [(w["headsign"], w["stop"]) for w in fic] == [("TARNOGAJ", "TARNOGAJ")]
     assert bez_przystanku["parsed"]["stop"] is None
     assert bez_przystanku["parsed"]["near_me"] is True
+
+
+def test_wynik_stoi_na_mapie_ze_strzalka_w_strone_nastepnego_przystanku():
+    """Wynik z rozkładu i opcja fikcyjna stoją na mapie przy przystanku
+    z listy, ze strzałką w stronę następnego przystanku kursu; pojazd na
+    żywo stoi w swojej pozycji ze strzałką z danych na żywo."""
+    import vehicles
+    day = _dzien_szukania()
+    grunw_b, biskupin = day.stop_coords["GRUNW_B"], day.stop_coords["BISKUPIN"]
+    w_strone_biskupina = round(vehicles._bearing(grunw_b, biskupin))
+
+    z_rozkladu = onboard.search_vehicles(day, "16 Biskupin pl. Grunwaldzki", now_sec=595)[0]
+    assert not z_rozkladu["live"] and z_rozkladu["stop"] == "GRUNW_B"
+    assert (z_rozkladu["lat"], z_rozkladu["lon"]) == grunw_b
+    assert z_rozkladu["heading"] == w_strone_biskupina
+
+    fikcyjna = onboard.search_vehicles(day, "16 Biskupin", now_sec=2000,
+                                       lat=grunw_b[0], lon=grunw_b[1])[0]
+    assert fikcyjna["fictional"] and fikcyjna["stop"] == "GRUNW_B"
+    assert (fikcyjna["lat"], fikcyjna["lon"]) == grunw_b
+    assert fikcyjna["heading"] == w_strone_biskupina
+
+    live = [{"line": "16", "kind": "tram", "lat": 51.1105, "lon": 17.0602,
+             "to": "BISKUPIN", "next": "PL. GRUNWALDZKI", "heading": 42, "stale": False}]
+    na_zywo = onboard.search_vehicles(day, "16", now_sec=595, live_vehicles=live)[0]
+    assert na_zywo["live"]
+    assert (na_zywo["lat"], na_zywo["lon"], na_zywo["heading"]) == (51.1105, 17.0602, 42)

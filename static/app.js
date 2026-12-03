@@ -756,18 +756,25 @@ layerNotesEl.addEventListener('keydown', event => {
 const vehiclesToggle = $('vehicles-toggle');
 layerNoteButtons.vehicles = vehiclesToggle;
 let vehiclesOn = !!uiState.vehiclesOn;
+// Na czas wybierania pojazdu z listy wyników warstwę zastępują same wyniki
+// (patrz renderObPicks) - włącznik zostaje, jak był.
+let vehiclesHiddenByPick = false;
 let lastVehicles = [];
 let vehiclesTimer = null;
 // Portal sam aktualizuje dane co kilkanaście-kilkadziesiąt sekund - częstsze
 // odpytywanie tylko obciążałoby serwer bez świeższych danych.
 const VEHICLES_REFRESH_MS = 15000;
 
-function vehicleIcon(v) {
+function vehicleIconHtml(v) {
     const arrow = v.heading == null ? '' :
         `<div class="vehicle-arrow ${escAttr(v.kind)}" style="${lineVar(v.kind, v.line)}transform: rotate(${v.heading}deg) translateY(-19px)"></div>`;
+    return `<div class="vehicle-marker ${escAttr(v.kind)}${v.stale ? ' stale' : ''}"${lineStyle(v.kind, v.line)}>${esc(v.line)}</div>${arrow}`;
+}
+
+function vehicleIcon(v) {
     return L.divIcon({
         className: 'vehicle-box',
-        html: `<div class="vehicle-marker ${escAttr(v.kind)}${v.stale ? ' stale' : ''}"${lineStyle(v.kind, v.line)}>${esc(v.line)}</div>${arrow}`,
+        html: vehicleIconHtml(v),
         iconSize: [36, 36],
         iconAnchor: [18, 18],
     });
@@ -926,7 +933,7 @@ function setVehiclesOn(on) {
     vehiclesFreshAt = null;
     setVehiclesStale(null);
     if (on) {
-        vehiclesLayer.addTo(map);
+        if (!vehiclesHiddenByPick) vehiclesLayer.addTo(map);
         loadVehicles();
         vehiclesTimer = setInterval(loadVehicles, VEHICLES_REFRESH_MS);
     } else {
@@ -5371,6 +5378,7 @@ function syncOnboardView() {
         if (obQueryInput) obQueryInput.blur();
         if (obLineAuto) obLineAuto.close();
     }
+    if (obQueryInput) renderObPicks();
     if (!kurs) {
         delete obSummary.dataset.num;
         return;
@@ -5438,6 +5446,75 @@ function paintObSearchActive() {
         btn.setAttribute('aria-selected', String(on));
         if (on) btn.scrollIntoView({block: 'nearest'});
     });
+    paintObPicks();
+}
+
+// --- wyniki na mapie (#477): dopóki pod polem wisi lista, każdy wynik stoi
+// na mapie tym samym kółkiem co w warstwie pojazdów na żywo - na żywo
+// w swojej pozycji, z rozkładu i fikcyjny przy przystanku z listy. Zwykła
+// warstwa chowa się na ten czas, żeby jeden pojazd nie stał dwa razy.
+const obPickLayer = L.layerGroup();
+let obPickMarkers = [];
+let obPickHover = -1;      // pozycja listy pod myszą; bez niej - wybrana strzałkami
+let obPickTimer = null;
+
+const obPickKey = item => [item.num, item.mode, item.headsign, item.stop, item.fictional].join('|');
+
+const obPicking = () => !!obSearch && onboardOn && !obManual && !obSearch.hidden
+    && !obResultsList.hidden && obSearchResults.length > 0;
+
+function obPickIcon(item) {
+    const v = {kind: item.mode || 'other', line: item.num, heading: item.heading, stale: item.fictional};
+    const look = item.fictional ? ' fictional' : item.live ? ' live' : '';
+    return L.divIcon({
+        className: 'vehicle-box',
+        html: `<div class="ob-pick${look}">${vehicleIconHtml(v)}</div>`,
+        iconSize: [36, 36],
+        iconAnchor: [18, 18],
+    });
+}
+
+/** Podświetlenie: pozycja listy pod myszą albo wybrana strzałkami - jej kółko
+    rośnie, reszta przygasa. */
+function paintObPicks() {
+    const lit = obPickHover >= 0 ? obPickHover : obSearchActive;
+    obPickMarkers.forEach((marker, i) => {
+        const el = marker && marker.getElement();
+        if (!el) return;
+        const pick = el.querySelector('.ob-pick');
+        pick.classList.toggle('hot', i === lit);
+        pick.classList.toggle('dim', lit >= 0 && i !== lit);
+        marker.setZIndexOffset(i === lit ? 1000 : 0);
+    });
+}
+
+function renderObPicks() {
+    obPickLayer.clearLayers();
+    obPickMarkers = [];
+    clearTimeout(obPickTimer);
+    const picking = obPicking();
+    if (picking !== vehiclesHiddenByPick) {
+        vehiclesHiddenByPick = picking;
+        if (picking) map.removeLayer(vehiclesLayer);
+        else if (vehiclesOn) vehiclesLayer.addTo(map);
+    }
+    if (!picking) {
+        obPickHover = -1;
+        map.removeLayer(obPickLayer);
+        return;
+    }
+    obPickLayer.addTo(map);
+    obSearchResults.forEach((item, i) => {
+        if (item.lat == null) return;
+        const marker = L.marker([item.lat, item.lon], {icon: obPickIcon(item)}).addTo(obPickLayer);
+        // Kółko wyniku wybiera pojazd - w tej chwili nic na mapie nie jest ważniejsze.
+        marker.tapRank = TAP_RANK.endpoint;
+        marker.on('click', () => selectOnboardVehicle(item));
+        obPickMarkers[i] = marker;
+    });
+    paintObPicks();
+    // Pozycje na żywo w rytmie zwykłej warstwy pojazdów.
+    obPickTimer = setTimeout(() => fetchOnboardVehicles(true), VEHICLES_REFRESH_MS);
 }
 
 function selectOnboardVehicle(item) {
@@ -5457,12 +5534,19 @@ function selectOnboardVehicle(item) {
 }
 
 function renderObSearchResults(items, query, hasGeo) {
+    // Odświeżenie co VEHICLES_REFRESH_MS przestawia listę pod kursorem -
+    // podświetlenie idzie za tym samym wynikiem, nie za tym samym miejscem.
+    const keyAt = i => obSearchResults[i] ? obPickKey(obSearchResults[i]) : null;
+    const activeKey = keyAt(obSearchActive);
+    const hoverKey = keyAt(obPickHover);
     obSearchResults = items;
-    obSearchActive = -1;
+    obSearchActive = items.findIndex(item => obPickKey(item) === activeKey);
+    obPickHover = items.findIndex(item => obPickKey(item) === hoverKey);
     if (!obResultsList) return;
     if (!items.length) {
         obResultsList.innerHTML = '';
         obResultsList.hidden = true;
+        renderObPicks();
         if (!query && !hasGeo) {
             obSearchNote('Wpisz linię, kierunek lub przystanek, np. 16 Biskupin');
         } else if (!query && hasGeo) {
@@ -5498,9 +5582,11 @@ function renderObSearchResults(items, query, hasGeo) {
             + `</button></li>`;
     }).join('');
     obResultsList.hidden = false;
+    paintObSearchActive();
+    renderObPicks();
 }
 
-function fetchOnboardVehicles() {
+function fetchOnboardVehicles(quiet = false) {
     if (!obQueryInput || !onboardOn || obManual) return;
     if (obSearchAbort) { obSearchAbort.abort(); obSearchAbort = null; }
     const query = obQueryInput.value.trim();
@@ -5520,7 +5606,7 @@ function fetchOnboardVehicles() {
         params.set('lat', pos.latitude.toFixed(6));
         params.set('lon', pos.longitude.toFixed(6));
     }
-    setObSearching(true);
+    if (!quiet) setObSearching(true);
     if (!obSearchResults.length) obSearchNote('Szukam pojazdów…');
     fetch('/api/onboard/search?' + params, {signal: controller.signal})
         .then(r => r.json())
@@ -5531,6 +5617,7 @@ function fetchOnboardVehicles() {
             if (data.error) {
                 obResultsList.innerHTML = '';
                 obResultsList.hidden = true;
+                renderObPicks();
                 renderObParsed(null, '');
                 obSearchNote(data.error);
                 return;
@@ -5699,6 +5786,16 @@ if (obLineInput) {
             const btn = e.target.closest('.ob-result');
             if (!btn) return;
             selectOnboardVehicle(obSearchResults[Number(btn.dataset.idx)]);
+        });
+        obResultsList.addEventListener('mouseover', e => {
+            const btn = e.target.closest('.ob-result');
+            if (!btn) return;
+            obPickHover = Number(btn.dataset.idx);
+            paintObPicks();
+        });
+        obResultsList.addEventListener('mouseleave', () => {
+            obPickHover = -1;
+            paintObPicks();
         });
         obModeManualButton.addEventListener('click', () => {
             obManual = true;
