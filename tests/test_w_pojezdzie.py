@@ -627,3 +627,28 @@ def test_linijka_co_rozpoznalo():
     assert puste["parsed"] is None
 
 
+def test_wpisany_przystanek_stawia_opcje_fikcyjna_i_jest_w_linijce():
+    """Lista, opcje fikcyjne i linijka „co rozpoznało” korzystają z jednego
+    odczytu wpisu: przy linii, kierunku i przystanku opcja fikcyjna stoi przy
+    wpisanym przystanku (nie przy pasażerze), a „w pobliżu Ciebie” pojawia się
+    tylko wtedy, gdy opcję postawiła lokalizacja. Przecinek nie psuje słów."""
+    day = _dzien_szukania()
+    now = 2000
+    krzyki = (51.072, 17.008)
+
+    z_przystankiem = onboard.search_vehicles_meta(
+        day, "16 tarnogaj, pl. grunwaldzki", now_sec=now, lat=krzyki[0], lon=krzyki[1]
+    )
+    fic = [w for w in z_przystankiem["vehicles"] if w["fictional"]]
+    assert [(w["headsign"], w["stop"]) for w in fic] == [("TARNOGAJ", "GRUNW_T")]
+    linijka = z_przystankiem["parsed"]
+    assert (linijka["headsign"], linijka["stop"]) == ("TARNOGAJ", "PL. GRUNWALDZKI")
+    assert linijka["unknown"] == [] and linijka["near_me"] is False
+
+    bez_przystanku = onboard.search_vehicles_meta(
+        day, "16 tarnogaj", now_sec=now, lat=krzyki[0], lon=krzyki[1]
+    )
+    fic = [w for w in bez_przystanku["vehicles"] if w["fictional"]]
+    assert [(w["headsign"], w["stop"]) for w in fic] == [("TARNOGAJ", "TARNOGAJ")]
+    assert bez_przystanku["parsed"]["stop"] is None
+    assert bez_przystanku["parsed"]["near_me"] is True
