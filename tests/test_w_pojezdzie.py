@@ -697,3 +697,68 @@ def test_wyszukiwarka_nie_zwraca_pociagow(monkeypatch):
         wyniki = client.get("/api/onboard/search", query_string={"q": q, "trains": "1"}).get_json()
         assert wyniki["vehicles"] == [], q
         assert wyniki["parsed"]["line_kind"] is None, q
+
+
+def test_slowa_nierozpoznane_nie_zawezaja_listy():
+    """Słowo, którego wyszukiwarka nie rozpoznała, jest tylko wyszarzone
+    w linijce - lista jest taka sama jak bez niego."""
+    day = _dzien_szukania()
+    bez = onboard.search_vehicles(day, "16", now_sec=595)
+    z_nieznanym = onboard.search_vehicles(day, "16 xyzzy", now_sec=595)
+    assert z_nieznanym["vehicles"] == bez["vehicles"] and bez["vehicles"]
+    assert z_nieznanym["parsed"]["unknown"] == ["xyzzy"]
+
+
+def test_pojazd_na_zywo_bez_kursu_z_rozkladu_tez_jest_na_liscie():
+    """Pojazd na żywo, którego nie da się powiązać z żadnym jadącym teraz
+    kursem (np. mocno spóźniony), stoi na liście osobno, w swojej pozycji,
+    przy najbliższym przystanku swojego kierunku."""
+    day = _dzien_szukania()
+    live = [{"line": "16", "kind": "tram", "lat": 51.105, "lon": 17.110,
+             "to": "BISKUPIN", "next": "", "heading": 90, "stale": False}]
+    wyniki = onboard.search_vehicles(day, "16 Biskupin", now_sec=595, live_vehicles=live)["vehicles"]
+    na_zywo = [w for w in wyniki if w["live"]]
+    assert [(w["stop"], w["lat"], w["lon"]) for w in na_zywo] == [("BISKUPIN", 51.105, 17.110)]
+    assert any(not w["live"] and not w["fictional"] for w in wyniki)
+
+
+def _dzien_mostow():
+    """Tramwaj 16 do OSOBOWIC przez Most Grunwaldzki i przystanek Osobowicka,
+    autobus 113 przez Most Osobowicki: dwa przystanki „Most …” i słowo
+    podobne i do kierunku, i do przystanku."""
+    import gtfs
+    names = {"MOST_G": "Most Grunwaldzki", "MOST_O": "Most Osobowicki",
+             "OSOBOWICKA": "Osobowicka", "OSOBOWICE": "OSOBOWICE",
+             "TARNOGAJ": "TARNOGAJ", "POLANKA": "POLANKA"}
+    day = make_day([
+        {"trip_id": "t16", "label": "Tramwaj 16", "headsign": "OSOBOWICE",
+         "stops": [("TARNOGAJ", 500, 500), ("MOST_G", 600, 600),
+                   ("OSOBOWICKA", 700, 700), ("OSOBOWICE", 800, 800)]},
+        {"trip_id": "b113", "label": "Autobus 113", "headsign": "POLANKA",
+         "stops": [("MOST_O", 550, 550), ("POLANKA", 650, 650)]},
+    ], names=names)
+    day.stops_by_key.clear()
+    day.stops_by_norm_key.clear()
+    day.stops_by_alias_key.clear()
+    for sid, name in day.stop_names.items():
+        gtfs._register_stop_name(day, sid, name)
+    return day
+
+
+def test_przystanek_wpisanej_linii_wygrywa_z_imiennikiem():
+    """Przy kilku przystankach równie pasujących do wpisu wygrywa ten, przez
+    który jedzie wpisana linia: „16 most” to Most Grunwaldzki, „113 most” to
+    Most Osobowicki."""
+    day = _dzien_mostow()
+    assert onboard.search_vehicles(day, "16 most", now_sec=590)["parsed"]["stop"] == "Most Grunwaldzki"
+    assert onboard.search_vehicles(day, "113 most", now_sec=590)["parsed"]["stop"] == "Most Osobowicki"
+
+
+def test_slowo_blizsze_przystankowi_niz_kierunkowi_jest_przystankiem():
+    """„16 osobowicka” to przystanek Osobowicka, a nie literówka w kierunku
+    OSOBOWICE; „16 osobowice” to kierunek."""
+    day = _dzien_mostow()
+    przystanek = onboard.search_vehicles(day, "16 osobowicka", now_sec=590)["parsed"]
+    assert (przystanek["headsign"], przystanek["stop"]) == (None, "Osobowicka")
+    kierunek = onboard.search_vehicles(day, "16 osobowice", now_sec=590)["parsed"]
+    assert kierunek["headsign"] == "OSOBOWICE"
