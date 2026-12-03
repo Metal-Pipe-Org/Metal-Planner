@@ -308,6 +308,58 @@ def test_start_z_lokalizacji_wysyla_wspolrzedne_zaokraglone_do_trzech_miejsc(prz
         context.close()
 
 
+def test_start_z_lokalizacji_maskuje_tylko_start_a_klikniety_cel_zostaje(przegladarka, adres):
+    wyslane = []
+
+    def handler(route):
+        wyslane.append(json.loads(route.request.post_data))
+        route.fulfill(
+            status=201,
+            content_type="application/json",
+            body=json.dumps({
+                "number": 127,
+                "url": "https://github.com/Metal-Pipe-Org/Metal-Planner/issues/127",
+            }),
+        )
+
+    start = "Wybrany punkt (51.1079, 17.0385)"
+    cel = "Wybrany punkt (51.0500, 17.0100)"
+    gps_flow = {
+        **ODPOWIEDZ_FLOW,
+        "start": start,
+        "end": cel,
+        "journeys": [
+            {
+                **ODPOWIEDZ_FLOW["journeys"][0],
+                "legs": [
+                    {"kind": "walk", "from": start, "to": "Katedra", "minutes": 3},
+                    {"kind": "walk", "from": "Katedra", "to": cel, "minutes": 5},
+                ],
+            },
+        ],
+    }
+
+    context, page = _strona(
+        przegladarka,
+        handler,
+        flow_response=gps_flow,
+        geolocation={"latitude": 51.1078852, "longitude": 17.0385376},
+    )
+    try:
+        page.goto(f"{adres}?from=gps&to=Wojszyce")
+        page.wait_for_selector(".journey", state="visible")
+        _otworz_formularz(page)
+        page.fill("#feedback-text", "Start z GPS, cel z mapy")
+        page.click("#feedback-submit")
+        page.wait_for_selector("#feedback-thanks", state="visible")
+
+        legs = wyslane[0]["journeys"][0]["legs"]
+        assert legs[0]["from"] == "start (◎)"
+        assert legs[1]["to"] == cel
+    finally:
+        context.close()
+
+
 def test_odznaczony_checkbox_nie_wysyla_danych_wyszukiwania(przegladarka, adres):
     wyslane = []
 

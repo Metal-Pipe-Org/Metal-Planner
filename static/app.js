@@ -7926,11 +7926,12 @@ collectSearchFeedback = () => {
         ? lastFlow.start : '';
     // Przy starcie z ◎ zgłoszenie nie może zdradzać dokładniejszych współrzędnych
     // niż zaokrąglone „Skąd" (np. „Wybrany punkt (51.0720, 17.0921)" z 4 miejscami).
+    // Maskujemy dokładnie etykietę startu z odpowiedzi, bo cel kliknięty na mapie
+    // ma ten sam wzorzec „Wybrany punkt (…)" i musi zostać sobą.
     const maskPlace = text => {
         if (typeof text !== 'string' || !text) return '';
-        if (!gpsStart) return text;
-        if (startRawName && text === startRawName) return 'start (◎)';
-        return text.replace(/Wybrany punkt \(-?\d+\.\d+,\s*-?\d+\.\d+\)/g, 'start (◎)');
+        if (!startRawName) return text;
+        return text.split(startRawName).join('start (◎)');
     };
 
     const search = {
