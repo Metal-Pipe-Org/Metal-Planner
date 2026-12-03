@@ -5601,7 +5601,7 @@ function fetchOnboardVehicles(quiet = false) {
     const mine = ++obSearchToken;
     const controller = new AbortController();
     obSearchAbort = controller;
-    const params = new URLSearchParams({q: query, trains: trainsOn ? '1' : '0'});
+    const params = new URLSearchParams({q: query});
     if (pos) {
         params.set('lat', pos.latitude.toFixed(6));
         params.set('lon', pos.longitude.toFixed(6));

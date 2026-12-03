@@ -423,6 +423,8 @@ def init_routes(app):
         Zawsze bierze TERAZ (czas lokalny Wrocławia), niezależnie od godziny
         i trybu w formularzu. Pozycje na żywo pobierają się w tle (warmup.no_waiting),
         żeby pisanie po literze nie czekało na kanał MPK; bez nich działa sam rozkład.
+        Pociągów na razie nie wspieramy: wyszukiwarka zna tylko tramwaje
+        i autobusy, niezależnie od przełącznika pociągów (wybór ręczny je ma).
         """
         now = datetime.now(vehicles.WARSAW)
         now_sec = now.hour * 3600 + now.minute * 60 + now.second
@@ -444,7 +446,7 @@ def init_routes(app):
             lat=lat,
             lon=lon,
             live_vehicles=live,
-            trains=request.args.get("trains", "1") == "1",
+            trains=False,
         ))
 
     @app.route("/api/train_delays")

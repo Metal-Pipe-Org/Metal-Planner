@@ -679,3 +679,21 @@ def test_wynik_stoi_na_mapie_ze_strzalka_w_strone_nastepnego_przystanku():
     na_zywo = onboard.search_vehicles(day, "16", now_sec=595, live_vehicles=live)[0]
     assert na_zywo["live"]
     assert (na_zywo["lat"], na_zywo["lon"], na_zywo["heading"]) == (51.1105, 17.0602, 42)
+
+
+def test_wyszukiwarka_nie_zwraca_pociagow(monkeypatch):
+    """Pociągów w wyszukiwarce pojazdu na razie nie wspieramy: numer pociągu
+    nie wyciąga pociągu, także fikcyjnego, choćby przełącznik pociągów był
+    włączony."""
+    import gtfs
+    import vehicles
+    from app import app
+
+    monkeypatch.setattr(gtfs, "load_day", lambda day, trains=True: _dzien_szukania())
+    monkeypatch.setattr(vehicles, "get_vehicles", lambda: [])
+    client = app.test_client()
+
+    for q in ("64402", "KD 64402", "644"):
+        wyniki = client.get("/api/onboard/search", query_string={"q": q, "trains": "1"}).get_json()
+        assert wyniki["vehicles"] == [], q
+        assert wyniki["parsed"]["line_kind"] is None, q
