@@ -597,7 +597,7 @@ const INJECTION = `
     ensurePathMetrics, projectOnPath, timeAtPos, timeAtHover,
     legLayers, detailHtml, summaryHtml, timetableHtml, hitFor, flowStopDots, keepOfferedLines,
     waitNoticeHtml, carTooltipHtml, bikeTooltipHtml,
-    timetableRows, TIMETABLE_ROWS_MAX,
+    TIMETABLE_ROWS_MAX,
     keepWithinHorizon, recentFirst,
     withArrivals, withLate, flowIcon, FLOW_ICONS,
     playPipeDrop, wakeMixer, PIPE_SOURCES, PIPE_VOLUMES,
@@ -689,10 +689,5 @@ function settingView(ids) {
         },
     });
 }
-app.timeOpts = settingView({hover: 'time-hover', ends: 'time-ends', chips: 'time-chips',
-                            headline: 'time-show-headline', ride: 'time-ride'});
-app.dotOpts = settingView({size: 'dot-size', rows: 'dot-rows', ttPast: 'tt-past',
-    center: 'dot-center', tipCursor: 'tip-cursor', tipPanel: 'tip-panel',
-    bikeTimes: 'walk-time', carTimes: 'car-times',
-    why: 'debug-why', namesZoom: 'names-zoom'});
+app.dotOpts = settingView({ttPast: 'tt-past', bikeTimes: 'walk-time', namesZoom: 'names-zoom'});
 app.soundOpts = settingView({level: 'sound-level'});

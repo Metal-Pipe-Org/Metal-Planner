@@ -11,10 +11,12 @@ import json
 import os
 import re
 from collections import Counter
+from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+import settings_registry
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
@@ -164,11 +166,6 @@ def strona(adres, przegladarka):
     context.close()
 
 
-def _widoczne(strona, ustawienie):
-    if strona.evaluate("id => document.querySelector(`[data-setting=\"${id}\"]`).hidden", ustawienie["id"]):
-        pytest.skip("strojenie schowane stałą w app.js")
-
-
 def _statystyka(strona, id):
     stats = json.loads(strona.evaluate(f"localStorage.getItem('{STATYSTYKI}')") or "{}")
     return stats.get("changes", {}).get(id, {}).get("n", 0)
@@ -189,7 +186,6 @@ def test_opis_ustawienia(w):
 def test_zapamietane_i_przywracane_do_domyslnej(w, adres, przegladarka):
     context, page = _otworz(przegladarka, adres)
     try:
-        _widoczne(page, w)
         page.evaluate(USTAW_JS, [w["id"], _inna(w)])
         assert page.evaluate(f"JSON.parse(localStorage.getItem('{KLUCZ}'))['{w['id']}']") == _inna(w)
         page.reload()
@@ -207,7 +203,6 @@ def test_zapamietane_i_przywracane_do_domyslnej(w, adres, przegladarka):
 
 @pytest.mark.parametrize("w", USTAWIENIA, ids=IDS)
 def test_pasek_kopie_i_statystyki(w, strona):
-    _widoczne(strona, w)
     wiersz = f'[data-setting="{w["id"]}"]'
     zmian = _statystyka(strona, w["id"])
     strona.evaluate(USTAW_JS, [w["id"], _inna(w)])
@@ -236,23 +231,22 @@ def test_dawne_klucze_sa_przenoszone(adres, przegladarka):
     init = """
         if (!localStorage.getItem('metal-planner:settings')) {
             localStorage.setItem('metal-planner:dev-prefs',
-                JSON.stringify({'car-count': '5', 'car-vans': true, 'order-limit': '1d', 'fold:Rower': true}));
+                JSON.stringify({'transfer-gain': '5', 'car-vans': true, 'order-limit': '1d', 'fold:Rower': true}));
             localStorage.setItem('metal-planner:time-prefs', JSON.stringify({ends: true}));
-            localStorage.setItem('metal-planner:dot-prefs', JSON.stringify({size: 10, ttPast: false}));
+            localStorage.setItem('metal-planner:dot-prefs', JSON.stringify({size: 10, ttPast: false, namesZoom: 16}));
             localStorage.setItem('metal-planner:look-prefs', JSON.stringify({maxWeight: 5, minOpacity: 0.5}));
         }
     """
     context, page = _otworz(przegladarka, adres, init)
     try:
-        assert page.evaluate(ODCZYT_JS, "car-count") == 5
+        assert page.evaluate(ODCZYT_JS, "transfer-gain") == 5
         assert page.evaluate(ODCZYT_JS, "car-vans") is True
         assert page.evaluate(ODCZYT_JS, "order-limit") == "1d"
-        assert page.evaluate(ODCZYT_JS, "time-ends") is True
-        assert page.evaluate(ODCZYT_JS, "dot-size") == 10
+        assert page.evaluate(ODCZYT_JS, "names-zoom") == 16
         assert page.evaluate(ODCZYT_JS, "tt-past") is False
-        assert page.evaluate(ODCZYT_JS, "look-weight") == 5
         zapisane = json.loads(page.evaluate(f"localStorage.getItem('{KLUCZ}')"))
         assert zapisane["fold:Rower"] is True and "minOpacity" not in zapisane
+        assert "dot-size" not in zapisane and "look-weight" not in zapisane
         for stary in ("dev", "time", "dot", "look", "sound"):
             assert page.evaluate(f"localStorage.getItem('metal-planner:{stary}-prefs')") is None
         assert not page.bledy, page.bledy
@@ -277,7 +271,7 @@ def test_poza_trybem_deweloperskim_zapis_dev_nie_dziala(adres, przegladarka, mon
 
 def test_kazdy_skutek_dotyczy_istniejacego_ustawienia():
     klucze = _klucze_skutkow()
-    assert len(klucze) > 30, klucze
+    assert len(klucze) > 15, klucze
     nieznane = [k for k in klucze if k not in IDS]
     assert not nieznane, f"SETTING_EFFECTS opisuje nieistniejące ustawienia (literówka?): {nieznane}"
 
@@ -287,7 +281,12 @@ def test_nazwy_data_setting_sa_unikalne():
     assert not powtorzone, f"te same data-setting w kilku wierszach: {powtorzone}"
 
 
-def test_licznik_przestarzalych_w_innych_niz_domyslne(adres, przegladarka):
+def test_licznik_przestarzalych_w_innych_niz_domyslne(adres, przegladarka, monkeypatch):
+    wpisy = settings_registry.load()
+    for wpis in wpisy:
+        if wpis["id"] in ("tt-past", "scheme-on"):
+            wpis["obsolete"] = date.today().isoformat()
+    monkeypatch.setattr(settings_registry, "load", lambda: wpisy)
     context, page = _otworz(przegladarka, adres)
     try:
         ids = page.evaluate("""() => [...document.querySelectorAll('#settings-list .set-row[data-obsolete]')]
