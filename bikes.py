@@ -545,7 +545,6 @@ def map_places(day, arrivals, onward, target_set, limit, live=True,
         rides = _station_rides(all_rides)
         at = _arrival_at(day, reach_cells, reach, place)
         rides.sort(key=lambda ride: (ride["at"], ride["m"]))
-        mine = fronts[i]
         out.append({
             "id": place["id"],
             "name": place.get("name"),
@@ -559,16 +558,6 @@ def map_places(day, arrivals, onward, target_set, limit, live=True,
             "loose": place.get("name") is None,
             **at,
             "rides": rides,
-            # Debug pod zębatką: dlaczego ta stacja przeszła wybór.
-            "why": {
-                "records": [name for k, name in enumerate(WHY_CRITERIA)
-                            if min(t[k] for t in mine)
-                            == min(t[k] for front in fronts for t in front)],
-                "beaten": len(beaten_by[i]),
-                "beaten_by": [found[j][0].get("name") or "rower luzem"
-                              for j in beaten_by[i][:3]],
-                "of": len(found),
-            },
         })
     out.sort(key=lambda place: (place["at"], -place["bikes"]))
     return out
@@ -677,11 +666,6 @@ def _shown_as(option):
         (option["arrival"] + 30) // 60,
         option["vehicles"],
     )
-
-
-# Nazwy trzech liczb z _shown_as - do podglądu "dlaczego ten rower" (Debug).
-WHY_CRITERIA = ("najwcześniej przy rowerze", "najwcześniej w celu",
-                "najmniej pojazdów")
 
 
 def _front(trios):

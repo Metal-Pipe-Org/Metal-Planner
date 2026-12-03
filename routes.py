@@ -516,7 +516,7 @@ def init_routes(app):
             _parse_when(request.args.get("time"),request.args.get("date")),
             _point_arg("start"),
             _point_arg("end"),
-            # Ile aut Traficara przy mapie (suwak pod zębatką).
+            # Ile aut Traficara przy mapie; front tego nie wysyła, więc zostaje domyślne.
             car_count=_float_arg("cars"),
             # Dostawczaki dopiero na życzenie - przełącznik pod zębatką.
             car_vans=request.args.get("car_vans") == "1",
