@@ -2913,7 +2913,6 @@ body:not(.dev-mode) .dev-only { display: none; }
 }
 .info:hover,
 .info:focus-visible { color: var(--ink); outline: none; }
-.set-row[data-expired] { display: none !important; }
 
 .info-tip {
     position: fixed;

@@ -82,7 +82,7 @@
           "obsolete": {
             "type": "boolean",
             "const": true,
-            "description": "Ustawienie jest przestarzałe: ignoruje zwykłe tagi (pole „dev” zostaje w mocy: ustawienie deweloperskie widać nadal tylko w trybie deweloperskim), ląduje na dole listy ze znaczkiem „znika DD.MM”, a miesiąc po dniu, w którym serwer pierwszy raz wystartował z tym oznaczeniem (zapisuje go sam), znika z menu i wraca do wartości domyślnej. Brak pola = nie jest przestarzałe. Nie wpisuj „false” ani daty."
+            "description": "Ustawienie jest przestarzałe: ignoruje zwykłe tagi (pole „dev” zostaje w mocy: ustawienie deweloperskie widać nadal tylko w trybie deweloperskim), ląduje na dole listy ze znaczkiem „obsolete” i odnośnikiem do zgłoszenia. Zwykle zostaje przez miesiąc, potem osobny PR usuwa jego wpis, wiersz i kod. Brak pola = nie jest przestarzałe. Nie wpisuj „false” ani daty."
           }
         }
       }

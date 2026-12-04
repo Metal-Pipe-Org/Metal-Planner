@@ -1842,7 +1842,6 @@ for (const row of settingsRows) {
         kind: control.tagName === 'SELECT' ? 'select' : control.type,
         dflt: readControl(control),
         devOnly: row.classList.contains('dev-only'),
-        expired: row.dataset.expired !== undefined,
     };
     SETTINGS.set(info.id, info);
     SETTING_BY_CONTROL.set(control, info);
@@ -1913,13 +1912,10 @@ function storeSetting(key, value) {
 // schowane, więc z pamięci bierze się tylko to, co użytkownik w panelu widzi -
 // schowanej opcji nie miałby czym cofnąć (zgłoszenie #175). Schowana wartość
 // jest tylko pomijana, nie kasowana: po ponownym włączeniu DEV_MODE wraca.
-// Ustawienie obsolete,
-// które zniknęło z menu (miesiąc po dacie z settings.json), wraca do domyślnego:
-// zapamiętana wartość jest pomijana, nie kasowana.
 function restoreSettings() {
     const stored = storedSettings();
     for (const info of SETTINGS.values()) {
-        if (stored[info.id] === undefined || (info.devOnly && !devMode) || info.expired) continue;
+        if (stored[info.id] === undefined || (info.devOnly && !devMode)) continue;
         writeControl(info.control, stored[info.id]);
     }
 }
@@ -1931,7 +1927,7 @@ const differsFromDefault = info => readControl(info.control) !== info.dflt;
 collectChangedSettings = () => {
     const changed = {};
     for (const info of SETTINGS.values()) {
-        if (info.expired || (info.devOnly && !devMode)) continue;
+        if (info.devOnly && !devMode) continue;
         if (!differsFromDefault(info)) continue;
         changed[info.id] = readControl(info.control);
     }
@@ -9304,12 +9300,12 @@ for (const row of settingsRows) {
     for (const tag of tags) {
         const badge = document.createElement(tag === 'DEV' ? 'span' : 'a');
         badge.className = tag === 'DEV' ? 'dev-badge' : 'dev-badge obsolete-badge';
-        badge.textContent = tag === 'obsolete' ? `znika ${row.dataset.obsolete}` : tag;
+        badge.textContent = tag;
         if (tag === 'obsolete') {
             badge.href = row.dataset.issueUrl;
             badge.target = '_blank';
             badge.rel = 'noopener';
-            badge.dataset.tip = 'Korzystasz z tego? Kliknij, żeby dać znać, że jest ważne (otworzy się zgłoszenie na GitHubie)';
+            badge.dataset.tip = 'Korzystasz z tego? Kliknij, żeby dać znać, że jest ważne (otworzy się zgłoszenie na GitHubie). Przestarzałe ustawienia zwykle zostają przez miesiąc, a potem znikają';
         }
         (row.querySelector('label:not(.button), .set-title') || row).append(badge);
     }
@@ -9546,7 +9542,7 @@ function changedSettingRows(shown) {
 }
 
 function visibleSettingRows() {
-    return settingsRows.filter(row => !row.hidden && row.dataset.expired === undefined && (devMode || !row.classList.contains('dev-only')));
+    return settingsRows.filter(row => !row.hidden && (devMode || !row.classList.contains('dev-only')));
 }
 
 function buildChangedGroup(rows, prefs) {

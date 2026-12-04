@@ -280,8 +280,7 @@ def test_nazwy_data_setting_sa_unikalne():
     assert not powtorzone, f"te same data-setting w kilku wierszach: {powtorzone}"
 
 
-def test_licznik_przestarzalych_w_innych_niz_domyslne(adres, przegladarka, monkeypatch, tmp_path):
-    monkeypatch.setattr(settings_registry, "OBSOLETE_SINCE_PATH", tmp_path / "obsolete-od.json")
+def test_licznik_przestarzalych_w_innych_niz_domyslne(adres, przegladarka, monkeypatch):
     wpisy = settings_registry.load()
     for wpis in wpisy:
         if wpis["id"] in ("tt-past", "scheme-on"):
@@ -290,7 +289,7 @@ def test_licznik_przestarzalych_w_innych_niz_domyslne(adres, przegladarka, monke
     context, page = _otworz(przegladarka, adres)
     try:
         ids = page.evaluate("""() => [...document.querySelectorAll('#settings-list .set-row[data-obsolete]')]
-            .filter(row => !row.hidden && row.dataset.expired === undefined).map(row => row.dataset.setting)""")
+            .filter(row => !row.hidden).map(row => row.dataset.setting)""")
         przestarzale = [w for w in USTAWIENIA if w["id"] in ids]
         assert len(przestarzale) >= 2
         licznik = "[data-kind=changed] > summary > .obsolete-count"
