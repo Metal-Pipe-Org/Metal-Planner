@@ -63,8 +63,9 @@ def test_tablica_nie_spycha_paska(strona):
     assert z["board"]["shown"]
 
     assert z["bar"]["top"] == bez["bar"]["top"] == 16
-    na_siebie = (z["bar"]["left"] < z["board"]["right"]
-                 and z["board"]["left"] < z["bar"]["right"])
+    margines = 16     # ten sam odstęp co HEADLINE_GAP w app.js
+    na_siebie = (z["bar"]["left"] < z["board"]["right"] + margines
+                 and z["board"]["left"] < z["bar"]["right"] + margines)
     if na_siebie:
         assert z["board"]["top"] >= z["bar"]["bottom"]
     else:
