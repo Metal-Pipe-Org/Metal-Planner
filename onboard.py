@@ -1249,3 +1249,15 @@ def search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
     # wtedy według niej ułożona jest lista i postawione opcje fikcyjne.
     near_me = user_point is not None and stop_point is None and bool(results)
     return {"vehicles": results, "parsed": _parsed_line(query, reading, near_me)}
+
+
+def ride_now(day, trip, now_sec, live_vehicles=None):
+    """Gdzie TERAZ jest kurs `trip` - link „jestem w pojeździe” (#522).
+
+    Ten sam wybór, jaki wyszukiwarka pojazdu daje dla tego kursu: pojazd na
+    żywo przy swoim następnym przystanku, a bez niego przystanek z rozkładu.
+    Kurs, który już nie jedzie, to None - link nie zgaduje innego."""
+    for c in _merge_live(day, _active_trips(day, now_sec), live_vehicles):
+        if c["trip"] == trip:
+            return {k: c[k] for k in ("num", "mode", "headsign", "stop", "stop_name")}
+    return None

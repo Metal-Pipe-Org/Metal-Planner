@@ -440,7 +440,8 @@ def plan_trip(arguments):
         # na liście, więc i tu: False to cel poza strefą.
         answer["traficar_destination_in_zone"] = result["cars_dest_in_zone"]
     if in_vehicle is None:
-        # Link niesie tylko skąd-dokąd-kiedy; startu z pojazdu adres strony nie zna.
+        # Link niesie tylko skąd-dokąd-kiedy; linku z kursem pojazdu (`trip`, #522)
+        # strona umie, ale stąd go nie dajemy.
         answer["link"] = _page_link(start, end, when)
     if not journeys:
         answer["note"] = "Brak propozycji w tym oknie czasu - spróbuj innej godziny albo pokaż mapę."

@@ -5517,7 +5517,8 @@ function renderObPicks() {
     obPickTimer = setTimeout(() => fetchOnboardVehicles(true), VEHICLES_REFRESH_MS);
 }
 
-function selectOnboardVehicle(item) {
+/** `fromLink`: wybór z linku z kursem (patrz openRideLink i search). */
+function selectOnboardVehicle(item, {fromLink = false} = {}) {
     if (!item) return;
     obPickedVehicle = {
         num: item.num,
@@ -5529,8 +5530,21 @@ function selectOnboardVehicle(item) {
     obCollapsed = true;
     hideObWarn();
     syncOnboardView();
-    if (onboardReady() && endInput.value) search();
+    if (onboardReady() && endInput.value) search({fromLink});
     else if (!endInput.value) endInput.focus();
+}
+
+/** Link z kursem pojazdu (#522, patrz linkParams): „Jestem w pojeździe”
+    z tym kursem w miejscu, w którym jest TERAZ (/api/onboard/trip), wybranym
+    tak, jakby pasażer kliknął go na liście wyszukiwarki. Kurs, który już nie
+    jedzie, to sam komunikat - bez zgadywania innego. */
+function openRideLink(trip, date) {
+    setStartMode(true, false);
+    const warn = text => showObWarn(`<span aria-hidden="true">⚠️</span> ${esc(text)}`, text);
+    fetch('/api/onboard/trip?' + new URLSearchParams({trip, date: date || ''}))
+        .then(r => r.json())
+        .then(data => data.error ? warn(data.error) : selectOnboardVehicle(data, {fromLink: true}))
+        .catch(() => warn('Nie udało się połączyć z serwerem.'));
 }
 
 function renderObSearchResults(items, query, hasGeo) {
@@ -5671,11 +5685,16 @@ function warnOnboardRide(kurs) {
            `Najbliższy kurs ${kurs.num} jest według rozkładu na przystanku `
            + `${kurs.stop_name} dopiero o ${kurs.at_sched}, za `
            + `${ile}. Liczę tak, jakby jechał teraz — sprawdź linię i przystanek.`];
-    $('ob-warn-text').innerHTML =
-        `<span aria-hidden="true">${ikona}</span> ${fakt}`
-        + `\n<span aria-hidden="true">${ikona2}</span> ${rada}`;
-    obWarn.title = pelne;
-    obWarn.setAttribute('aria-label', pelne);
+    showObWarn(`<span aria-hidden="true">${ikona}</span> ${fakt}`
+               + `\n<span aria-hidden="true">${ikona2}</span> ${rada}`, pelne);
+}
+
+/** Żółty komunikat nad polem celu: krótko na ekranie, pełne zdanie w dymku
+    i dla czytnika ekranu. */
+function showObWarn(html, full) {
+    $('ob-warn-text').innerHTML = html;
+    obWarn.title = full;
+    obWarn.setAttribute('aria-label', full);
     obWarn.hidden = false;
 }
 
@@ -5980,7 +5999,7 @@ function adoptNames(data) {
     // już przygaszona, setBaseDim wychodzi od razu i stare podświetlenie
     // zostawało na mapie na zawsze.
     restyle(...previous, sel.start, sel.end);
-    syncAddress();
+    syncAddress(data);
 }
 
 /** Jedno zapytanie do /api/flow niesie teraz i mapę (segments), i listę
@@ -7989,17 +8008,26 @@ const todayIso = () => {
          + `-${String(now.getDate()).padStart(2, '0')}`;
 };
 
-/** Parametry linku dla tego, co jest teraz w formularzu.
+/** Parametry linku dla tego, co jest teraz w formularzu (`flow` - odpowiedź,
+    z której jest kurs pojazdu).
 
     Niesie: skąd i dokąd, godzinę i datę (tylko gdy wybrane ręcznie - „teraz"
     u nadawcy znaczy „teraz" u odbiorcy). Nic więcej: ani filtrów, ani
-    ustawień z ⚙, ani startu z pokładu pojazdu (kurs, którym się jechało, odjechał).
+    ustawień z ⚙.
+    Start z pokładu pojazdu to KURS z rozkładu, którym się jedzie (`trip`
+    i jego dzień w `date`, #522), a nie przystanek, przy którym pojazd zaraz
+    stanie: ten za minutę jest już inny. Odbiorca jedzie od miejsca, w którym
+    ten kurs jest w chwili otwarcia linku (patrz openRideLink).
     Start z ◎ (też z zapisanego miejsca) to `from=gps`: odbiorca szuka ze SWOJEJ
     pozycji, a pozycja nadawcy nie jest nikomu do udostępnienia. */
-function linkParams() {
+function linkParams(flow = lastFlow) {
     const params = new URLSearchParams();
-    if (onboardOn || (!startInput.value && !endInput.value)) return params;
-    if (hereIsStart()) params.set('from', 'gps');
+    const ride = onboardOn && flow && flow.onboard;
+    if (onboardOn ? !ride : !startInput.value && !endInput.value) return params;
+    if (ride) {
+        params.set('trip', ride.trip);
+        params.set('date', $('date').value);
+    } else if (hereIsStart()) params.set('from', 'gps');
     else if (startInput.value) {
         params.set('from', isPoint(sel.start) ? pointParam(sel.start) : startInput.value);
     }
@@ -8017,8 +8045,8 @@ function linkParams() {
 // Dwukropek i przecinek są w zapytaniu legalne, a "17%3A40" nie jest czytelne.
 const readableQuery = params => params.toString().replace(/%3A/gi, ':').replace(/%2C/gi, ',');
 
-function syncAddress() {
-    const params = linkParams();
+function syncAddress(flow) {
+    const params = linkParams(flow);
     const query = params ? readableQuery(params) : '';
     history.replaceState(null, '', query ? '?' + query : location.pathname);
 }
@@ -8054,15 +8082,28 @@ $('share').addEventListener('click', async event => {
     }, SHARE_DONE_MS);
 });
 
+function fillFromLink(side, text) {
+    const place = placeFromParam(text);
+    if (isPoint(place)) { sel[side] = place; updatePointMarker(side, place); }
+    (side === 'start' ? startInput : endInput).value = displayValue(place);
+}
+
 /** Wchodząc z linku: formularz wypełnia się tak, jakby pasażer to wpisał,
     a gdy są oba końce, od razu szuka. Brakujący koniec zostaje pusty z kursorem
-    w nim; jedynym wyjątkiem jest `from=gps` - lokalizacja odbiorcy. */
+    w nim; jedynym wyjątkiem jest `from=gps` - lokalizacja odbiorcy. Link
+    z kursem pojazdu (`trip`) otwiera „Jestem w pojeździe” (patrz openRideLink). */
 function applyLink() {
     const query = new URLSearchParams(location.search);
     const from = query.get('from');
     // Cel z lokalizacji nie istnieje, więc `to=gps` zostawia „Dokąd" puste.
     const to = query.get('to') === 'gps' ? null : query.get('to');
-    if (!from && !to) return;
+    const trip = query.get('trip');
+    if (!from && !to && !trip) return;
+    if (trip) {
+        if (to) { fillFromLink('end', to); restyle(sel.end); }
+        openRideLink(trip, query.get('date'));
+        return;
+    }
     const time = /^\d{1,2}:\d{2}$/.test(query.get('time')) ? query.get('time').padStart(5, '0') : null;
     const date = /^\d{4}-\d{2}-\d{2}$/.test(query.get('date')) ? query.get('date') : null;
     // Dzień sprzed rozkładu nie ma odpowiedzi, więc zostaje „teraz". Dzień za
@@ -8079,13 +8120,8 @@ function applyLink() {
         }
     }
     paintWhen();
-    const fill = (side, text) => {
-        const place = placeFromParam(text);
-        if (isPoint(place)) { sel[side] = place; updatePointMarker(side, place); }
-        (side === 'start' ? startInput : endInput).value = displayValue(place);
-    };
-    if (from && from !== 'gps') fill('start', from);
-    if (to) fill('end', to);
+    if (from && from !== 'gps') fillFromLink('start', from);
+    if (to) fillFromLink('end', to);
     restyle(sel.start, sel.end);
     // Puste pole zostaje puste: link nie szuka za pasażera ani nie sięga
     // po lokalizację bez `from=gps`.

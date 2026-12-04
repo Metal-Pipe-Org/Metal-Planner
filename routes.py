@@ -214,6 +214,19 @@ def _onboard_arg():
     }
 
 
+def _onboard_now():
+    """Teraz we Wrocławiu (też w sekundach doby) i pozycje na żywo - od tego
+    liczy wyszukiwarka pojazdu. Pozycji nie czekamy (warmup.no_waiting), żeby
+    pisanie po literze nie stało na kanale MPK; bez nich działa sam rozkład."""
+    now = datetime.now(vehicles.WARSAW)
+    with warmup.no_waiting():
+        try:
+            live = vehicles.get_vehicles()
+        except (OSError, ValueError, FileNotFoundError):
+            live = None
+    return now, now.hour * 3600 + now.minute * 60 + now.second, live
+
+
 def init_routes(app):
 
     @app.route("/")
@@ -420,25 +433,18 @@ def init_routes(app):
     def api_onboard_search():
         """Wyszukiwanie pojazdu w trybie „Jestem w pojeździe” jednym polem (#477).
 
-        Zawsze bierze TERAZ (czas lokalny Wrocławia), niezależnie od godziny
-        i trybu w formularzu. Pozycje na żywo pobierają się w tle (warmup.no_waiting),
-        żeby pisanie po literze nie czekało na kanał MPK; bez nich działa sam rozkład.
+        Zawsze bierze TERAZ (patrz _onboard_now), niezależnie od godziny
+        i trybu w formularzu.
         Pociągów na razie nie wspieramy: wyszukiwarka zna tylko tramwaje
         i autobusy, niezależnie od przełącznika pociągów (wybór ręczny je ma).
         """
-        now = datetime.now(vehicles.WARSAW)
-        now_sec = now.hour * 3600 + now.minute * 60 + now.second
+        now, now_sec, live = _onboard_now()
         try:
             day = gtfs.load_day(now.date())
         except FileNotFoundError:
             return jsonify({"error": "Nie udało się wczytać danych rozkładu."}), 503
         point = _latlon_arg()
         lat, lon = point if point else (None, None)
-        with warmup.no_waiting():
-            try:
-                live = vehicles.get_vehicles()
-            except (OSError, ValueError, FileNotFoundError):
-                live = None
         return jsonify(onboard.search_vehicles(
             day,
             query=request.args.get("q", ""),
@@ -448,6 +454,21 @@ def init_routes(app):
             live_vehicles=live,
             trains=False,
         ))
+
+    @app.route("/api/onboard/trip")
+    def api_onboard_trip():
+        """Kurs z linku „jestem w pojeździe” (#522): gdzie jest TERAZ, liczone
+        tak samo jak w wyszukiwarce pojazdu, a front wybiera go tak, jakby
+        pasażer kliknął go na liście. `date` to dzień, z którego jest kurs:
+        kurs z innego dnia albo już skończony to komunikat, nie inny kurs."""
+        now, now_sec, live = _onboard_now()
+        try:
+            day = gtfs.load_day(now.date())
+        except FileNotFoundError:
+            return jsonify({"error": "Nie udało się wczytać danych rozkładu."}), 503
+        ride = (onboard.ride_now(day, request.args.get("trip", ""), now_sec, live)
+                if request.args.get("date") == now.date().isoformat() else None)
+        return jsonify(ride or {"error": "Ten kurs już nie jedzie."})
 
     @app.route("/api/train_delays")
     def api_train_delays():

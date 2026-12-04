@@ -2553,6 +2553,7 @@ def plan_flow_stages(start_query, end_query, when=None,
     # Start z pokładu pojazdu: najpierw trzeba wiedzieć, KTÓRY to kurs - bo
     # dopiero on mówi, gdzie i kiedy zaczyna się podróż (patrz onboard.py).
     ride = None
+    seated = None
     if in_vehicle:
         slack = in_vehicle.get("slack_sec")
         ride = onboard.find_ride(day, in_vehicle.get("num"),
@@ -2563,12 +2564,17 @@ def plan_flow_stages(start_query, end_query, when=None,
         if "error" in ride:
             yield "error", ride
             return
+        # Z pokładu pasażer na tym przystanku nie stoi, tylko do niego przyjeżdża
+        # swoim kursem - dalej nim jedzie bez zapasu, a na każdy inny pojazd
+        # się przesiada (patrz _board_buffer).
+        seated = ride["trip"]
         # Tryb względny (zgłoszenie #231): pojazd jedzie nie o swojej porze,
         # więc w dniu tego zapytania jedzie dalej od teraz, a cała reszta
         # zostaje przy rozkładzie. Kurs zmienia przy tym identyfikator - to
-        # on, a nie rozkładowy, jest od tej chwili „naszym" (patrz seated).
+        # on, a nie rozkładowy, jest od tej chwili „naszym". W odpowiedzi
+        # zostaje rozkładowy: to on idzie do linku (#522).
         if ride["late_sec"]:
-            day, ride["trip"] = gtfs.with_shifted_trip(
+            day, seated = gtfs.with_shifted_trip(
                 day, ride["trip"], ride["stop"], ride["late_sec"])
 
     ends = _resolve_endpoints(day, start_query, end_query, start_point, end_point,
@@ -2586,10 +2592,6 @@ def plan_flow_stages(start_query, end_query, when=None,
     # a nie godzina z formularza: przed tą sekundą nie da się zrobić NICZEGO -
     # ani zostać w pojeździe, ani z niego wysiąść.
     dep_sec = ride["sec"] if ride else asked_sec
-    # Z pokładu pasażer na tym przystanku nie stoi, tylko do niego przyjeżdża
-    # swoim kursem - dalej nim jedzie bez zapasu, a na każdy inny pojazd
-    # się przesiada (patrz _board_buffer).
-    seated = ride["trip"] if ride else None
     gain_sec = TRANSFER_GAIN_SEC if transfer_gain_sec is None else int(transfer_gain_sec)
 
     # Tryb „być na": wyszukiwanie rusza z najpóźniejszego wyjścia, które
@@ -2944,9 +2946,10 @@ def plan_flow_stages(start_query, end_query, when=None,
             # Rozpoznany kurs, w którym siedzi pasażer - tylko przy starcie
             # z pokładu (patrz onboard.py). Front pisze z tego nagłówek "jedziesz
             # linią X w stronę Y" i ma po czym poznać, że KAŻDA propozycja na
-            # liście zaczyna się wysiadką, a nie wsiadaniem.
+            # liście zaczyna się wysiadką, a nie wsiadaniem. `trip` idzie do
+            # linku (#522).
             **({"onboard": {k: ride[k] for k in
-                            ("num", "mode", "line", "headsign", "stop_name", "at",
+                            ("trip", "num", "mode", "line", "headsign", "stop_name", "at",
                              "late_sec", "at_sched")}}
                if ride else {}),
             "deadline": _fmt_time(deadline),
