@@ -3,66 +3,162 @@
    ekran i nie ma w nim ani jednej reguły tylko dla telefonu; tutaj jest tylko
    to, co na telefonie wygląda inaczej. To, co inaczej DZIAŁA, jest w phone.js.
 
-   Ekran mapy, od góry:
-   - panel: karta wyszukiwania, po wyszukaniu zwinięta do jednej linijki;
-   - kolumna warstw przy prawej krawędzi, tuż pod panelem, a moich miejsc
-     przy lewej;
-   - dok: pasek z czasem podróży i okienko z rozkładem, jedno nad drugim;
-   - zakładki Mapa / Trasy / Rozkład.
-   Zakładki „Trasy" i „Rozkład" to ten sam panel na cały ekran. */
+   Ekran od góry:
+   - brak górnego paska - karta formularza zaczyna się tuż pod paskiem statusu,
+     a po wyszukaniu zwija się do jednej linijki z ⤴ i ⌄;
+   - na mapie: moje miejsca przy lewej krawędzi (przed wyszukaniem) i jeden
+     przycisk warstw z liczbą włączonych przy prawej;
+   - po wyszukaniu: pasek najszybszej trasy pod zwiniętą kartą na środku ekranu
+     oraz pionowa pigułka widoków w prawym dolnym rogu (Schemat · Mapa · Trasy
+     w Podróży, Rozkład · Mapa w Rozkładach);
+   - na dole stałe zakładki: Podróż · Rozkłady · Więcej. */
 
 :root {
-    /* Wysokość zakładek razem z wcięciem ekranu na dole (home indicator
-       w zainstalowanej aplikacji). Wszystko, co stoi nad zakładkami, odsuwa
-       się o tyle - jedna liczba zamiast kilku przepisanych z ręki. */
-    --tabs-h: calc(57px + env(safe-area-inset-bottom, 0px));
+    --tabs-h: calc(58px + env(safe-area-inset-bottom, 0px));
 }
 
 /* Cała aplikacja to przypięte warstwy, więc dokument nie ma czego przewijać.
    Bez tego iOS przy otwarciu klawiatury przewija sam dokument, żeby pokazać
-   pole, i po jej zamknięciu zostawia całą stronę przesuniętą (#329, #326):
-   pasek z nazwą pod notchem, kolumny przycisków wsunięte pod pasek. Przewijają
-   się tylko panele w środku (overflow-y: auto). */
+   pole, i po jej zamknięciu zostawia całą stronę przesuniętą (#329, #326). */
 html, body {
     height: 100%;
     overflow: hidden;
     overscroll-behavior: none;
 }
 
-/* ------------------------------------------------------------ zakładki --- */
+.phone-only { display: block; }
 
-#view-tabs { display: flex; }
+/* ------------------------------------------- stałe zakładki na dole --- */
 
-/* Propozycje tras schowane w panelu ⚙ (sekcja „Wygląd aplikacji”, patrz app.js) - na
-   telefonie znika z nimi cała zakładka „Trasy". */
-body.routes-off #view-tabs [data-view="list"] { display: none; }
+#view-tabs {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--tabs-h);
+    z-index: 1200;
+    padding: 0 4px env(safe-area-inset-bottom, 0px);
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+}
 
-/* Zakładki zastępują ☰ i ◷ - dwa mechanizmy chowania panelu naraz tylko by
-   myliły, a rozkłady mają tu własną zakładkę, równą dwóm pozostałym. */
-.icon-button.floating { display: none; }
+.tab {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border: 0;
+    background: none;
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
 
-/* Mapę przybliża się palcami. Przyciski +/− chowały się pod dokiem
-   i zakładkami, a na telefonie nikt ich nie szuka. */
+.tab svg,
+.tab .tab-logo {
+    width: 23px;
+    height: 23px;
+}
+
+.tab .tab-logo {
+    border-radius: 5px;
+    opacity: 0.8;
+}
+
+.tab.active { color: var(--accent); }
+.tab.active .tab-logo { opacity: 1; }
+
+.icon-button.floating,
 .leaflet-control-zoom { display: none; }
+
+/* ------------------------------------------------ pigułka widoków --- */
+
+#view-pill {
+    display: none;
+    position: fixed;
+    right: 12px;
+    bottom: calc(var(--tabs-h) + 12px);
+    z-index: 1100;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px;
+    background: var(--surface);
+    border-radius: 20px;
+    box-shadow: var(--shadow);
+}
+
+body.has-trip-result:not(.mode-timetable):not(.tab-more) #view-pill,
+body.has-tt-result.mode-timetable:not(.tab-more) #view-pill {
+    display: flex;
+}
+
+/* Gdy i schemat, i propozycje tras są wyłączone, w Podróży zostaje sama mapa. */
+body.scheme-off.routes-off:not(.mode-timetable):not(.tab-more) #view-pill {
+    display: none;
+}
+
+/* Na mapie pod pigułką bywa otwarta tablica odjazdów (#flow-panel) - pigułka
+   staje nad nią, żeby nie zasłaniać jej ani jej ✕. */
+body.view-map #view-pill {
+    bottom: calc(var(--tabs-h) + var(--dock-offset, 0px) + 12px);
+}
+
+body.mode-timetable #view-pill .trip-only,
+body.scheme-off:not(.mode-timetable) #view-pill [data-view="scheme"],
+body.routes-off:not(.mode-timetable) #view-pill [data-view="list"] {
+    display: none;
+}
+
+/* W Rozkładach pigułka ma kolejność Rozkład · Mapa (w Podróży: Schemat · Mapa · Trasy). */
+body.mode-timetable #view-pill [data-view="list"] { order: -1; }
+
+#view-pill button {
+    padding: 9px 14px;
+    border: 0;
+    border-radius: 16px;
+    background: none;
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#view-pill button.active {
+    background: var(--accent);
+    color: #fff;
+}
 
 /* --------------------------------------------------------------- panel --- */
 
+/* Górnego paska na telefonie nie ma - jego rzeczy przeszły do zakładki Więcej,
+   a warstwy i moje miejsca stoją bezpośrednio na mapie. */
+.app-bar,
+.app-tools { display: contents; }
+
+.app-bar-row,
+.tools-sep { display: none; }
+
 #sidebar {
-    /* Zainstalowana aplikacja rysuje się pod wcięciem ekranu
-       (viewport-fit=cover), więc panel musi je omijać sam.
-       Ramka panelu jest jedna dla wszystkich zakładek (#257): pasek z nazwą
-       stoi w niej, więc każda zakładka z własnym odsunięciem panelu
-       przesuwała go razem z nim. Zakładki zmieniają tylko dół i tło. */
     top: 0;
     left: 0;
     right: 0;
     bottom: var(--tabs-h);
     width: auto;
-    padding: calc(8px + env(safe-area-inset-top, 0px)) 8px 8px;
+    gap: 8px;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px;
 }
 
-/* Chowanie panelu to mechanizm szerokiego ekranu - tu panel zawsze jest,
-   a co pod nim, przełączają zakładki. */
 body.panel-hidden #sidebar {
     transform: none;
     opacity: 1;
@@ -70,95 +166,201 @@ body.panel-hidden #sidebar {
     pointer-events: auto;
 }
 
-/* Widok mapy: z panelu zostaje sama karta, reszta ekranu to mapa - także
-   pas odstępu wokół kart, przez który stuknięcie ma trafić w mapę. */
-body.view-map #sidebar {
+body.tab-more #sidebar { display: none; }
+
+/* Widok mapy i schematu: z #sidebar zostaje sama karta u góry, reszta ekranu
+   przepuszcza dotyk do mapy albo schematu pod spodem. */
+body.view-map #sidebar,
+body.view-scheme #sidebar {
     bottom: auto;
     padding-bottom: 0;
     pointer-events: none;
 }
-body.view-map #sidebar > * { pointer-events: auto; }
-body.view-map .results { display: none; }
 
-/* Widok listy: panel na cały ekran, na własnym tle - mapa pod spodem
-   zostaje w DOM (Leaflet musi znać rozmiar kontenera, żeby poprawnie
-   kadrować także wtedy, gdy patrzymy na listę), ale nie prześwituje
-   między kartami. */
+body.view-map #sidebar > *,
+body.view-scheme #sidebar > * { pointer-events: auto; }
+
+body.view-map .results,
+body.view-scheme .results,
+body.mode-timetable.view-map #tt-results { display: none; }
+
+/* Błąd wyszukiwania przed pierwszym wynikiem ma być widoczny także na mapie. */
+body.view-map:not(.has-trip-result):not(.mode-timetable) #results:has(> .notice.error),
+body.view-map.mode-timetable:not(.has-tt-result) #tt-results:has(> .notice.error) {
+    display: block;
+}
+
+/* Widok listy (Trasy / Rozkład): pełny ekran na własnym tle, bez zwężania kart,
+   ale z zapasem miejsca wysokości pigułki na końcu przewijania. */
 body.view-list #sidebar { background: var(--sheet); }
 
-/* Poświata pod tekstem była na czytelność nad mapą - na jednolitym tle
-   tylko brudzi. */
+body.view-list .results {
+    padding-bottom: calc(var(--pill-h, 132px) + 16px);
+}
+
 body.view-list .results-head h2 { text-shadow: none; }
 
-/* ------------------------------------------------ warstwy nad mapą --- */
+/* Na telefonie listę przełącza „Trasy" w pigułce, więc nagłówek listy nie ma
+   przycisku zwijania (a zapisane z komputera zwinięcie nie chowa tu kart). */
+#results-toggle { display: none; }
+#results.collapsed .results-body { display: block; }
 
-/* Warstwy zmieniają to, co widać NA MAPIE, więc w widoku mapy stoją na niej:
-   kolumna przy prawej krawędzi, tuż pod panelem (jego dolną krawędź podaje
-   phone.js). W pasku aplikacji zostaje jedna linijka: nazwa, a z prawej ⚙.
-   To jedyne miejsce z wymiarami paska na telefonie (#257) - żadna zakładka,
-   widok ani tryb ich nie nadpisuje, bo każde takie nadpisanie dawało pasek
-   innej wysokości i przeskakującą ⚙. */
-.app-bar { padding: 6px 8px 6px 12px; }
+/* ------------------------------------------- warstwy i moje miejsca --- */
 
+body:not(.view-map) .layer-bar,
+body.tab-more .layer-bar,
+body.view-map.layers-off .layer-bar { display: none; }
+
+/* Warstwy i moje miejsca żyją w kontekście #sidebar (z-index: 1000), więc nad
+   mapą stoją zawsze, a niższy z-index od .ac-list (30) sprawia, że lista
+   podpowiedzi nigdy nie chowa się pod nimi. */
 body.view-map .layer-bar {
     position: fixed;
     top: calc(var(--panel-bottom, 0px) + 8px);
-    right: 8px;
+    right: 10px;
+    z-index: 20;
+    display: flex;
     flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+    pointer-events: none;
 }
 
-/* Za mało miejsca między panelem a dokiem na kolumnę - rząd pod panelem,
-   a gdy i na rząd brakuje, warstwy znikają do czasu, aż panel zmaleje
-   (miejsce liczy phone.js). */
-body.view-map.layers-row .layer-bar { flex-direction: row; }
-body.view-map.layers-off .layer-bar { display: none; }
+body.view-map .layer-bar > * { pointer-events: auto; }
 
-body.view-map .layer-button {
-    width: 44px;
-    height: 44px;
+.layers-menu {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    width: 42px;
+    height: 42px;
+    border-radius: 11px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    font-size: 18px;
+}
+
+.layers-menu.warn,
+.layers-menu.warn:hover {
+    background: #f5c518;
+    color: #3a2f00;
+}
+
+.layers-count {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border: 2px solid var(--surface);
+    border-radius: 9px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.layers-count[hidden] { display: none; }
+
+.layers-menu.warn .layers-count { background: var(--ink); }
+
+.layer-list { display: none; }
+
+body.view-map .layer-bar.open .layer-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: 8px;
+    padding: 6px;
+    width: 206px;
+    background: var(--surface);
+    border-radius: 12px;
     box-shadow: var(--shadow);
 }
 
-body.view-map .layer-button:not(.active) { background: var(--surface); }
+.layer-list .layer-button {
+    width: 100%;
+    height: 38px;
+    padding: 0 10px;
+    justify-content: flex-start;
+    gap: 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink);
+    box-shadow: none;
+    font-size: 15px;
+}
 
-/* Moje miejsca to samo lustrzanie: kolumna przy LEWEJ krawędzi, na tej samej
-   wysokości co warstwy. Brak miejsca liczy phone.js osobno (places-row /
-   places-off), bo kolumna miejsc jest krótsza od warstw. */
+.layer-list .layer-button[hidden] { display: none; }
+
+.layer-list .layer-button::after {
+    content: attr(data-name);
+    font-size: 13.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.layer-list .layer-button.active {
+    background: #e8edfc;
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.layer-list .layer-button.warn,
+.layer-list .layer-button.warn.active {
+    background: #fff4cc;
+    border-color: transparent;
+    color: #5c4500;
+}
+
+.layer-list .layer-notes:not([hidden]) {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--line);
+}
+
+.layer-list .layer-note {
+    padding: 6px 8px;
+    border-radius: 8px;
+    font-size: 12px;
+    box-shadow: none;
+}
+
+body:not(.view-map) .places-bar,
+body.tab-more .places-bar,
+body.mode-timetable .places-bar,
+body.view-map.search-collapsed .places-bar,
+body.view-map.places-off .places-bar { display: none; }
+
 body.view-map .places-bar {
     position: fixed;
     top: calc(var(--panel-bottom, 0px) + 8px);
-    left: 8px;
-    flex-direction: column;
+    left: 10px;
+    z-index: 10;
+    flex-direction: row;
+    gap: 8px;
 }
 
-body.view-map.places-row .places-bar { flex-direction: row; }
-
-/* Skróty idą za formularzem: w rozwiniętym leżą w rzędzie pod nim, a ze
-   zwiniętym znikają razem. */
-body.view-map:not(.search-collapsed) .places-bar { flex-direction: row; }
-body.view-map.search-collapsed .places-bar { display: none; }
-body.view-map.places-off .places-bar { display: none; }
-
 body.view-map .place-button {
-    width: 44px;
-    height: 44px;
+    width: 42px;
+    height: 42px;
+    border-radius: 11px;
     background: var(--surface);
     box-shadow: var(--shadow);
 }
 
-/* Na szerokim ekranie rząd warstw i miejsc to jeden element paska; tu oba
-   wychodzą na mapę albo znikają, a pusty rząd dokładałby paskowi z nazwą
-   odstęp - i inną wysokość niż na komputerze (#257). */
-.app-tools { display: contents; }
-.tools-sep { display: none; }
-
-/* Zakładki z listą nie pokazują mapy - warstw nie ma tam na czym pokazać.
-   Zostawione w pasku z nazwą dokładałyby mu drugi rząd (#257). Moje miejsca
-   znikają razem z nimi: „jedź tam stąd" i tak kończy się na mapie. */
-body.view-list .layer-bar,
-body.view-list .places-bar { display: none; }
-
 /* --------------------------------------------- karta wyszukiwania --- */
+
+.start-mode { display: none; }
 
 /* Kółko ładowania na „Szukaj" przepychało ✕ poza kartę na każdym telefonie:
    przycisk ma się kurczyć, a nie pchać sąsiadów. */
@@ -176,44 +378,196 @@ body.view-list .places-bar { display: none; }
     border-radius: var(--radius) var(--radius) 0 0;
 }
 
-/* Zwinięta: jedna linijka „skąd → dokąd  godzina" (tworzy ją phone.js).
-   Stuknięcie rozwija formularz z powrotem. */
-body.search-collapsed .search-card { padding: 0; }
-body.search-collapsed .search-card > :not(.search-summary) { display: none; }
-/* Pytanie o przystanek (#200) przychodzi razem z wyszukaniem, które zwija
-   kartę - w zwiniętej zniknęłoby, zanim ktoś je przeczyta. */
+.vehicle-toggle {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 60px;
+    height: 40px;
+    padding: 0 3px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    flex: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.vehicle-toggle small {
+    margin-top: 2px;
+    font-size: 8.5px;
+    font-weight: 600;
+    color: var(--ink-soft);
+    white-space: nowrap;
+}
+
+.vehicle-toggle.active {
+    border-color: var(--accent);
+    background: #e8edfc;
+    color: var(--accent);
+}
+
+.vehicle-toggle.active small { color: var(--accent); }
+
+body.start-mode-off .vehicle-toggle { display: none; }
+
+#swap {
+    width: 60px;
+    height: 40px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+}
+
+body:not(.start-onboard):not(.start-mode-off) .endpoints {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 60px;
+    column-gap: 8px;
+    row-gap: 6px;
+    align-items: center;
+}
+
+body:not(.start-onboard):not(.start-mode-off) .endpoint-fields { display: contents; }
+
+body:not(.start-onboard):not(.start-mode-off) .endpoints .rail {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    align-self: stretch;
+}
+
+body:not(.start-onboard):not(.start-mode-off) .endpoint-fields > .ac-field:first-of-type {
+    grid-column: 2;
+    grid-row: 1;
+}
+
+body:not(.start-onboard):not(.start-mode-off) #vehicle-toggle {
+    grid-column: 3;
+    grid-row: 1;
+}
+
+body:not(.start-onboard):not(.start-mode-off) .endpoint-fields > .ac-field:last-of-type {
+    grid-column: 2;
+    grid-row: 2;
+}
+
+body:not(.start-onboard):not(.start-mode-off) #swap {
+    grid-column: 3;
+    grid-row: 2;
+}
+
+/* Tryb „w pojeździe": przycisk 🚋 stoi obok pola Linia (albo obok zwiniętego
+   podsumowania pojazdu), a ⇅ znika - pole celu bierze całą szerokość karty. */
+body.start-onboard .trip-fields {
+    display: grid;
+    grid-template-columns: calc(50% - 3px) 1fr 60px;
+    column-gap: 6px;
+    row-gap: 6px;
+}
+
+body.start-onboard .endpoints { display: contents; }
+
+body.start-onboard #onboard-fields:not([hidden]) { display: contents; }
+
+body.start-onboard .ob-field-line {
+    grid-column: 1 / 3;
+    grid-row: 1;
+}
+
+body.start-onboard #onboard-fields:not([hidden]) ~ #vehicle-toggle,
+body.start-onboard #vehicle-toggle {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: end;
+}
+
+body.start-onboard #ob-summary:not([hidden]) {
+    grid-column: 1 / 3;
+    grid-row: 1;
+    margin-bottom: 0;
+}
+
+body.start-onboard #ob-summary:not([hidden]) ~ #vehicle-toggle {
+    align-self: center;
+}
+
+body.start-onboard #onboard-fields > .ob-field:nth-child(2) { grid-column: 1; }
+body.start-onboard #onboard-fields > .ob-field:nth-child(3) { grid-column: 2 / 4; }
+body.start-onboard #ob-msg:not([hidden]),
+body.start-onboard #ob-warn:not([hidden]),
+body.start-onboard .endpoint-fields {
+    grid-column: 1 / 4;
+}
+
+body.start-onboard .endpoint-fields { gap: 0; }
+body.start-onboard .search-row { margin-top: 10px; }
+
+/* ------------------------------------------- zwinięte linijki kart --- */
+
+.search-summary-bar,
+.tt-summary-bar { display: none; }
+
+body.search-collapsed .search-card,
+body.tt-collapsed .timetable-card { padding: 0; }
+body.search-collapsed:not(.mode-timetable) .search-card { display: flow-root; }
+
+body.search-collapsed .search-card > :not(.search-summary-bar):not(.trip-fields),
+body.tt-collapsed .timetable-card > :not(.tt-summary-bar) { display: none; }
+
+/* .trip-fields oplata pola startu/celu i ostrzeżenie #ob-warn: po zwinięciu
+   chowamy pola, ale zostawiamy #ob-warn, żeby pasażer widział je jak na main. */
+body.search-collapsed .search-card > .trip-fields { display: contents; }
+body.search-collapsed .search-card #onboard-fields:not([hidden]),
+body.search-collapsed .search-card #ob-summary:not([hidden]),
+body.search-collapsed .search-card .trip-fields > .endpoints { display: none; }
+
+/* Pytanie o przystanek (#200) i ostrzeżenie w trybie „w pojeździe" (#231)
+   przychodzą razem z wyszukaniem, które zwija kartę - w zwiniętej zniknęłyby,
+   zanim ktoś je przeczyta. */
 body.search-collapsed .search-card > .locate-offer:not([hidden]) {
     display: flex;
     margin: 0 8px 8px;
 }
 
-/* Odświeżanie pozycji (#267): przy starcie z ◎ przełącznik jest też w zwiniętej
-   karcie, na prawo od godziny - karta nie rośnie. */
-body.search-collapsed .search-card { position: relative; }
-
-body.search-collapsed.here-start .search-card > .locate-peek {
-    display: flex;
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    width: 32px;
-    height: 32px;
+body.search-collapsed #ob-warn:not([hidden]) {
+    display: block;
+    margin: 0 8px 8px;
 }
 
-body.search-collapsed.here-start .search-summary { padding-right: 48px; }
-
-body.search-collapsed .search-summary {
+body.search-collapsed .search-summary-bar,
+body.tt-collapsed .tt-summary-bar {
     display: flex;
     align-items: center;
-    gap: 8px;
-    width: 100%;
-    height: 48px;
-    padding: 0 14px;
+    gap: 2px;
+    height: 46px;
+    padding: 0 6px 0 14px;
+}
+
+body.search-collapsed.here-start .locate-peek {
+    display: inline-flex;
+    width: 34px;
+    height: 34px;
+    flex: none;
+}
+
+.search-summary,
+.tt-summary {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
     border: 0;
-    border-radius: var(--radius);
     background: none;
     color: var(--ink);
     font: inherit;
+    font-size: 14.5px;
     font-weight: 600;
     text-align: left;
     cursor: pointer;
@@ -221,74 +575,209 @@ body.search-collapsed .search-summary {
 }
 
 .search-summary-from,
-.search-summary-to {
+.search-summary-to,
+.tt-summary-main {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-/* Te same kropki, co na szynie rozwiniętego formularza i na markerach -
-   zielona to start, czerwona to cel. */
+.search-summary-onboard {
+    flex: none;
+    white-space: nowrap;
+}
+
+.search-summary-onboard .badge { vertical-align: 1px; }
+
 .search-summary-from::before,
 .search-summary-to::before {
     content: "";
     display: inline-block;
     width: 8px;
     height: 8px;
-    margin-right: 6px;
     border-radius: 50%;
+    margin-right: 5px;
     vertical-align: 1px;
 }
 
 .search-summary-from::before { background: #43a047; }
 .search-summary-to::before { background: #e53935; }
 
-.search-summary-arrow { flex: none; color: var(--ink-faint); }
-
-.search-summary-time {
+.search-summary-arrow {
     flex: none;
-    margin-left: auto;
+    color: var(--ink-faint);
+}
+
+.search-summary-time,
+.tt-summary-sub {
+    flex: none;
     color: var(--ink-soft);
+    font-size: 13.5px;
     font-weight: 500;
+    white-space: nowrap;
     font-variant-numeric: tabular-nums;
 }
 
-/* Kółko w zwiniętej linijce: pierwszy wynik już jest, a kolejne etapy
-   (mapa, auta, rowery) jeszcze dochodzą. Na prawym końcu, tam gdzie
-   w rozwiniętym formularzu kręci się „Szukaj" - to to samo kółko, a godzina
-   i nazwy zostają na swoich miejscach. */
+.search-summary-time { margin-left: auto; }
+.tt-summary-sub { margin-left: 4px; }
+
+.summary-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: none;
+    color: var(--ink-soft);
+    font-size: 15px;
+    flex: none;
+}
+
 .search-summary .search-summary-busy {
     display: none;
     width: 14px;
     height: 14px;
+    margin-left: 6px;
     color: var(--ink-faint);
+    flex: none;
 }
+
 body.searching .search-summary .search-summary-busy { display: inline-block; }
 
-/* ------------------------------------------------------------ rozkłady --- */
+/* ----------------------------------------------------- widok Schemat --- */
 
-/* W trybie rozkładów widok mapy pokazuje samą kartę rozkładu - tak jak
-   w wyszukiwarce pokazuje samą kartę wyszukiwania. */
-body.mode-timetable.view-map #tt-results { display: none; }
+body:not(.view-scheme) .scheme-panel,
+body.mode-timetable .scheme-panel,
+body.tab-more .scheme-panel { display: none; }
 
-/* ...a skoro została sama karta, to z niej musi dać się wyjść na mapę,
-   którą się właśnie ogląda (zakładka „Trasy" wyprowadza na listę). */
-body.mode-timetable.view-map .tt-close {
-    display: inline-flex;
-    width: 44px;
-    height: 44px;
-    background: var(--accent);
-    color: #fff;
+/* Schemat zajmuje cały obszar pod zwiniętą kartą aż do zakładek, bez ramki,
+   nagłówka i mapy w tle; pigułka widoków (z-index: 1100) zostaje na wierzchu.
+   Brak :not([hidden]) zatrzymuje tło schematu na ekranie także podczas
+   ponownego wyszukiwania, zanim nowy rysunek zdąży się pojawić. */
+body.view-scheme:not(.mode-timetable):not(.tab-more) .scheme-panel {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: var(--tabs-h);
+    z-index: 950;
+    width: auto;
+    max-width: none;
+    display: flex;
+    flex-direction: column;
+    padding: var(--panel-bottom, 60px) 0 0;
+    border-radius: 0;
+    background: var(--sheet);
+    box-shadow: none;
 }
 
-body.mode-timetable.view-map .tt-close:hover { background: #1d4fd7; color: #fff; }
+body.view-scheme .scheme-head { display: none; }
+body.view-scheme .scheme-panel.collapsed .scheme-viewport { display: block; }
+body.view-scheme .scheme-panel.collapsed #scheme-moves:not([hidden]) { display: block; }
+
+body.view-scheme .scheme-viewport {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+    margin-top: 0;
+    border-radius: 0;
+    background: var(--sheet);
+}
+
+body.view-scheme .scheme-moves {
+    margin: 0;
+    padding: 6px 96px 8px 12px;
+    max-height: 28%;
+    overflow-y: auto;
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+}
+
+body:has(#flow-panel:not([hidden])) .scheme-tip:not([hidden]) { display: block; }
+
+/* --------------------------------------------------- zakładka Więcej --- */
+
+.more-page { display: none; }
+
+body.tab-more .more-page {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: var(--tabs-h);
+    z-index: 1050;
+    overflow-y: auto;
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 24px;
+    background: var(--surface);
+}
+
+.more-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 4px 16px;
+    border-bottom: 1px solid var(--line);
+}
+
+.more-brand img {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    flex: none;
+}
+
+.more-brand b {
+    display: block;
+    font-size: 17px;
+}
+
+.more-brand small {
+    display: block;
+    margin-top: 1px;
+    color: var(--ink-soft);
+    font-size: 12px;
+}
+
+.more-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 13px 4px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    font-size: 15px;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.more-row[hidden] { display: none; }
+
+.more-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: var(--surface-alt);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    flex: none;
+}
+
+.more-label { flex: 1; }
+
+.more-row small {
+    color: var(--ink-faint);
+    font-size: 16px;
+}
 
 /* ----------------------------------------------------------------- dok --- */
 
-/* Pasek z czasem podróży i okienko z rozkładem w jednej kolumnie nad
-   zakładkami. Osobno oba stały przy dolnej krawędzi i leżały jedno na
-   drugim, a pasek - szerszy niż ekran - wystawał spod okienka. */
 #map-dock {
     position: fixed;
     left: 8px;
@@ -299,74 +788,61 @@ body.mode-timetable.view-map .tt-close:hover { background: #1d4fd7; color: #fff;
     flex-direction: column;
     align-items: center;
     gap: 8px;
-    pointer-events: none;            /* pusty skrawek doku to wciąż mapa */
+    pointer-events: none;
 }
 
 #map-dock > * { pointer-events: auto; }
 
-/* Dok opisuje mapę - nad listą nie ma czego opisywać. */
-body.view-list #map-dock { display: none; }
+/* W widoku Schemat .scheme-panel mieszka w DOM wewnątrz #map-dock, więc
+   #map-dock nie może dostać display: none - chowamy wtedy jego pozostałe
+   dzieci (#time-headline i #flow-panel), a sam #map-dock znika z układu. */
+body.view-scheme #map-dock { display: contents; }
 
-/* Rozwinięty formularz to zmiana wyszukiwania: dok mówi jeszcze o starym
-   wyniku, a na niskim ekranie (telefon obrócony poziomo) formularz na niego
-   wchodził. Wraca razem z nowym wyszukaniem, które zwija formularz. */
-body:not(.search-collapsed) #map-dock { display: none; }
+body:not(.view-map):not(.view-scheme) #map-dock,
+body.view-scheme #time-headline,
+body.view-scheme #flow-panel,
+body.tab-more #map-dock,
+body.mode-timetable #map-dock,
+body.view-map:not(.search-collapsed) #map-dock { display: none; }
 
-/* Pasek bez słów (#247) mieści się tu w jednym wierszu. Gdy plakietek jest
-   dużo, zakres mapy schodzi w całości pod spód - kawałki paska są
-   nierozrywalne, więc nic nie łamie się w pół. */
+/* Pasek najszybszej trasy stoi u góry pod zwiniętą kartą, wyśrodkowany
+   względem całej szerokości ekranu; zapas 62 px z obu stron omija przycisk
+   warstw po prawej (10 + 42 + 10 px) przy zachowaniu symetrii. */
 .time-headline {
-    position: static;
-    max-width: 100%;
+    position: fixed;
+    top: calc(var(--panel-bottom, 0px) + 8px);
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    transition: none;
+    margin: 0;
+    max-width: calc(100vw - 124px);
     gap: 6px;
     padding: 6px 10px;
     border-radius: var(--radius);
     font-size: 12px;
 }
 
-/* Trasa z czterema przesiadkami nie zmieści się w 390 px nawet bez słów -
-   wtedy plakietki schodzą pod godziny, zamiast wystawać za ekran. */
 .headline-best {
     flex-wrap: wrap;
     justify-content: center;
     margin: 0;
     padding: 0;
 }
-/* Na tej szerokości zakres mapy i tak stoi zwykle w drugiej linijce, więc
-   kreska oddzielająca go od trasy zostawałaby na początku pustego miejsca. */
+
 .headline-sep { display: none; }
 
 #flow-panel,
 body.dev-open #flow-panel {
-    /* relative, nie static: ✕ okienka stoi w jego rogu (absolute), a nie
-       w rogu całego doku. */
     position: relative;
-    inset: auto;                     /* odsunięcia do rogu ekranu ze style.css */
+    inset: auto;
     width: 100%;
     max-width: none;
-    max-height: 34vh;
+    max-height: 30vh;
     overflow-y: auto;
     overscroll-behavior: contain;
 }
 
-/* Schemat („Schemat obok mapy”) to na telefonie kolejny kawałek doku,
-   nad paskiem - mapa zostaje nad nim widoczna, a zwinięty schemat to sam
-   nagłówek. */
-.scheme-panel {
-    position: static;
-    width: 100%;
-    max-width: none;
-}
-
-.scheme-viewport { height: 38vh; }
-
-/* Tablica węzła schematu zostaje, choć dymki tablic chowa okienko w doku
-   (reguła wyżej): dotyczy węzła na schemacie, nie kropki na mapie. */
-body:has(#flow-panel:not([hidden])) .scheme-tip:not([hidden]) { display: block; }
-
-/* Tablica „godziny w wierszu linii" w doku: pełna szerokość jak reszta doku
-   (na dużym ekranie okienko rośnie do treści, tu nie ma dokąd), a godziny
-   zawijają się pod siebie zamiast wypychać wiersz poza ekran. */
 #flow-panel:has(.tt-lines) { width: 100%; }
 #flow-panel .tt-rows.tt-lines {
     grid-template-columns: minmax(34px, max-content) minmax(3em, 1fr) minmax(0, max-content) auto;
@@ -375,62 +851,49 @@ body:has(#flow-panel:not([hidden])) .scheme-tip:not([hidden]) { display: block; 
 #flow-panel .tt-rows.tt-lines.has-flow {
     grid-template-columns: 15px minmax(34px, max-content) minmax(3em, 1fr) minmax(0, max-content) auto;
 }
-/* Kierunek oddaje miejsce godzinom (wielokropek), a nie odwrotnie: trzy
-   godziny w jednym rzędzie czyta się łatwiej niż kierunek w całości. Gdy
-   godziny i tak się zawiną, reszta wiersza trzyma się pierwszej linijki,
-   a kreska pod wierszem (style.css) mówi, gdzie on się kończy. */
 #flow-panel .tt-rows.tt-lines li {
     align-items: start;
     padding: 5px 0;
     line-height: 18px;
 }
-/* Na telefonie sama ikona: słowo zostaje w przycisku (nazwa dla czytnika
-   ekranu), ale nie zajmuje miejsca, które dostaje kierunek. */
 #flow-panel .tt-rows.tt-lines .tt-route {
     gap: 0;
     font-size: 0;
     line-height: 16px;
 }
-#flow-panel .tt-times {
+#flow-panel .tt-rows.tt-lines .tt-times {
     flex-wrap: wrap;
     white-space: normal;
 }
 
-/* Tablica przystanku stoi w doku - ten sam rozkład w dymku nad kropką
-   zasłaniałby mapę drugi raz tuż obok. Dymek zostaje tam, gdzie okienka
-   akurat nie ma (np. wyłączone w ⚙). */
 body:has(#flow-panel:not([hidden])) .timetable-tip { display: none; }
 
 /* -------------------------------------------------------- reszta ekranu --- */
 
-/* Nad zakładkami, żeby żadnej z nich nie zasłaniać. */
 .toast { bottom: calc(var(--tabs-h) + 8px); }
 
-/* Ustawienia tylko dla telefonu (⚙ → Layout) - style.css chowa je poza nim. */
-.phone-only { display: block; }
+/* Okienko nowości przed „Pokaż" ma stałe top: 16px, które na szerokim ekranie
+   ląduje na mapie obok panelu, ale na telefonie przykrywałoby kartę formularza
+   (a przy samym dole - pigułkę widoków). */
+.news-popup[data-side="none"] {
+    top: calc(var(--panel-bottom, 180px) + 58px) !important;
+    bottom: auto;
+}
 
 #dev-panel {
-    /* Zainstalowana aplikacja rysuje się pod wcięciem ekranu, tak jak
-       #sidebar - bez tego górna krawędź panelu (z przyciskiem ✕) chowa
-       się pod notchem/paskiem statusu. */
     top: calc(16px + env(safe-area-inset-top, 0px));
     left: 8px;
     right: 8px;
+    z-index: 1150;
     width: auto;
-    max-height: calc(70vh - env(safe-area-inset-top, 0px));
+    max-height: calc(100vh - var(--tabs-h) - 24px - env(safe-area-inset-top, 0px));
     overflow-y: auto;
 }
 
 /* ------------------------------------------------- telefon w poziomie --- */
 
-/* Klasę na <html> ustawia skrypt w <head> przed pierwszym rysowaniem; display
-   z reguły poniżej przegrywa z nią specyficznością. */
 html.rotate-cover-dismissed .rotate-cover { display: none; }
 
-/* Telefon w poziomie nie jest wspierany - zasłona prosi o obrót (patrz
-   templates/index.html). Warunek to ten sam „niski ekran dotykowy", co
-   w <link id="phone-css">: telefon w poziomie ma najwyżej ~450 px wysokości,
-   najmniejszy tablet ponad 700, a laptop nie ma dotyku jako wskaźnika. */
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 500px) {
     .rotate-cover {
         position: fixed;
