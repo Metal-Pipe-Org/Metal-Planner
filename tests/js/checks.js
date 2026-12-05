@@ -143,20 +143,6 @@ checks.p10_godzina_rosnie_wzdluz_linii = (() => {
     return {ok: probek > 0 && zle === 0, probek, cofniec: zle};
 })();
 
-checks.p10_kropka_lezy_na_linii = (() => {
-    let worst = 0, sprawdzonych = 0, bezczasu = 0;
-    for (const h of timed.slice(0, 25)) {
-        const mid = h.latlngs[Math.floor(h.latlngs.length / 2)];
-        const point = app.map.latLngToContainerPoint(mid);
-        const when = app.timeAtHover(h, point);
-        if (!when || !when.at) { bezczasu++; continue; }
-        worst = Math.max(worst, metersToPolyline(when.at, h.latlngs));
-        sprawdzonych++;
-    }
-    return {ok: sprawdzonych > 0 && worst < 1.0, sprawdzonych, bezczasu,
-            najdalej_od_linii_m: worst};
-})();
-
 // --- punkt 7: zawsze wiadomo, co tam jedzie -------------------------------
 
 const markers = (app.flowLabelLayer && app.flowLabelLayer.layers) || [];
@@ -206,26 +192,6 @@ checks.p7_kazda_grupka_opisuje_narysowany_korytarz = (() => {
     }
     return {ok: puste === 0 && bez_zadnego_kawalka === 0,
             grupek: markers.length, puste, bez_zadnego_kawalka};
-})();
-
-// --- regresja: przełącznik naprawdę zmienia rysunek ------------------------
-
-checks.przelacznik_czasu_zmienia_grupki = (() => {
-    const roster = markers.length ? markers[0].roster : [{num: '133', kind: 'bus'}];
-    const bez = app.clusterBox(roster);
-    app.timeOpts.chips = true;
-    const zCzasem = app.clusterBox(roster);
-    app.drawFlow(FLOW_FIXTURE, false);
-    const zNowymi = (app.flowLabelLayer && app.flowLabelLayer.layers) || [];
-    const kolizje = countOverlaps(zNowymi);
-    app.timeOpts.chips = false;
-    app.drawFlow(FLOW_FIXTURE, false);
-    return {
-        ok: zCzasem[0] > bez[0] && zCzasem[1] > bez[1]
-            && zNowymi.length > 0 && kolizje.n === 0,
-        bez_czasu: bez, z_czasem: zCzasem,
-        grupek_z_czasem: zNowymi.length, kolizji_z_czasem: kolizje.n,
-    };
 })();
 
 /* Mapa z połączeniami + pusta lista obok = wyjaśnienie, nie awaria. Nade
@@ -588,38 +554,16 @@ checks.odjazd_ktorym_sie_nie_zdazy_wypada = (() => {
     };
 })();
 
-/* Liczba wierszy to ustawienie panelu, a nie stała wpisana w kod - i ma swój
-   sufit, bo w pamięci przeglądarki może leżeć wartość z czasów innego zakresu.
-   Wartości, która nie jest liczbą, suwak w ogóle nie przyjmie (robi to
-   przeglądarka), więc tego przypadku nie ma już po co sprawdzać w kodzie. */
-checks.liczba_wierszy_to_ustawienie = (() => {
-    const bylo = app.dotOpts.rows;
-    const odczyt = [];
-    for (const ile of [3, 8, 999, 0]) {
-        app.dotOpts.rows = ile;
-        odczyt.push(app.timetableRows());
-    }
-    app.dotOpts.rows = bylo;
-    return {
-        ok: odczyt[0] === 3 && odczyt[1] === 8
-            && odczyt[2] === app.TIMETABLE_ROWS_MAX && odczyt[3] === 1,
-        odczyt,
-    };
-})();
-
-/* Suwak naprawdę przycina tablicę - nie tylko zmienia liczbę w ustawieniach. */
-checks.suwak_przycina_tablice = (() => {
-    const dep = min => ({time: '00:0' + min, sec: min * 60, num: String(min),
-                         mode: 'bus', headsign: 'PRACZE'});
+/* Tablica ma sufit wierszy - dymek z dłuższą listą zasłaniałby mapę, o którą
+   się pyta. */
+checks.tablica_ma_sufit_wierszy = (() => {
+    const dep = min => ({time: '00:' + String(min).padStart(2, '0'), sec: min * 60,
+                         num: String(min), mode: 'bus', headsign: 'PRACZE'});
+    const ile = app.TIMETABLE_ROWS_MAX + 5;
     const data = {stop: 'Halicka', from_time: '14:21',
-                  departures: [1, 2, 3, 4, 5].map(dep)};
-    const bylo = app.dotOpts.rows;
-    app.dotOpts.rows = 2;
-    const krotka = (app.timetableHtml(data).match(/<li>/g) || []).length;
-    app.dotOpts.rows = 5;
-    const dluga = (app.timetableHtml(data).match(/<li>/g) || []).length;
-    app.dotOpts.rows = bylo;
-    return {ok: krotka === 2 && dluga === 5, krotka, dluga};
+                  departures: Array.from({length: ile}, (_, i) => dep(i + 1))};
+    const wiersze = (app.timetableHtml(data).match(/<li>/g) || []).length;
+    return {ok: wiersze === app.TIMETABLE_ROWS_MAX, wiersze, sufit: app.TIMETABLE_ROWS_MAX};
 })();
 
 /* Odjazd po zamknięciu okna mapy nie należy do żadnego rysowanego wariantu.
@@ -703,27 +647,18 @@ checks.nagranie_nie_gra_na_pelnej_glosnosci = (() => {
 
 /* --- kropki węzłów: gdzie stoją i która jest startowa ------------------- */
 
-/* Węzeł to jedno MIEJSCE o kilku słupkach. Przełącznik wybiera między
-   peronem (ten, z którego wzięta jest godzina) a środkiem wszystkich
-   słupków - obie liczby przychodzą z backendu, front tylko sięga po jedną. */
-checks.kropka_peron_albo_srodek = (() => {
+/* Węzeł to jedno MIEJSCE o kilku słupkach. Kropka stoi pośrodku wszystkich
+   słupków - obie liczby przychodzą z backendu, front tylko sięga po środek. */
+checks.kropka_stoi_na_srodku_miejsca = (() => {
     const node = {lat: 51.11422, lon: 17.05046, clat: 51.11368, clon: 17.05069};
-    const bylo = app.dotOpts.center;
-
-    app.dotOpts.center = false;
-    const peron = app.nodePoint(node);
-    app.dotOpts.center = true;
     const srodek = app.nodePoint(node);
     // Odpowiedź sprzed zmiany w plannerze nie ma clat - kropka ma wtedy
     // stanąć na peronie, a nie zniknąć z mapy na undefined.
     const stary = app.nodePoint({lat: 51.11422, lon: 17.05046});
-
-    app.dotOpts.center = bylo;
     return {
-        ok: peron[0] === node.lat && peron[1] === node.lon
-            && srodek[0] === node.clat && srodek[1] === node.clon
+        ok: srodek[0] === node.clat && srodek[1] === node.clon
             && stary[0] === node.lat && stary[1] === node.lon,
-        peron, srodek, stary,
+        srodek, stary,
     };
 })();
 
@@ -803,7 +738,6 @@ checks.start_bez_wezla_ma_kropke = (function () {
    odpowiada, więc do okienka trafia stan "Ładowanie..." - to wystarcza, żeby
    sprawdzić, że w ogóle zostało zaadresowane.) */
 checks.okienko_startuje_od_przystanku_startowego = (() => {
-    const bylPanel = app.dotOpts.tipPanel;
     const nodes = [
         {name: 'PILCZYCE', lat: 51.13, lon: 16.95, sec: 48720, lines: [], start: true},
         {name: 'Rondo', lat: 51.11, lon: 17.01, sec: 49000, lines: []},
@@ -811,12 +745,6 @@ checks.okienko_startuje_od_przystanku_startowego = (() => {
     const bezFlagi = nodes.map(n => ({...n, start: undefined}));
 
     // Nowa relacja: poprzednia mapa zdjęta (clearFlow), nowa rysowana.
-    app.dotOpts.tipPanel = false;
-    app.clearFlow();
-    app.drawFlow({...FLOW_FIXTURE, nodes}, false);
-    const przyWylaczonym = app.flowPanel.hidden;
-
-    app.dotOpts.tipPanel = true;
     app.clearFlow();
     app.drawFlow({...FLOW_FIXTURE, nodes}, false);
     const przyWlaczonym = app.flowPanel.hidden;
@@ -833,12 +761,10 @@ checks.okienko_startuje_od_przystanku_startowego = (() => {
     app.drawFlow({...FLOW_FIXTURE, nodes: bezFlagi}, false);
     const bezStartu = app.flowPanel.hidden;
 
-    app.dotOpts.tipPanel = bylPanel;
     return {
-        ok: przyWylaczonym === true && przyWlaczonym === false
+        ok: przyWlaczonym === false
             && tresc.length > 0 && bezStartu === true
             && poPrzerysowaniu === 'tablica innego przystanku',
-        przy_wylaczonym_schowane: przyWylaczonym,
         przy_wlaczonym_schowane: przyWlaczonym,
         bez_startu_schowane: bezStartu,
         po_przerysowaniu: poPrzerysowaniu.slice(0, 60),
@@ -970,9 +896,8 @@ checks.czekanie_jest_widoczne = (() => {
     };
 })();
 
-/* Pasek nad mapą: o której wyjechać i dojechać najszybszą trasą, sam czas
-   jazdy tylko z ustawieniem, i zakres godzin mapy, już bez minut. "Za ile"
-   jest tylko w dymku godzin - na wierzchu czytano je jako czas jazdy.
+/* Pasek nad mapą: o której wyjechać i dojechać najszybszą trasą, bez minut.
+   "Za ile" jest tylko w dymku godzin - na wierzchu czytano je jako czas jazdy.
    Plakietki stoją przed godzinami, słowa są w dymkach (#247), a każdy
    widoczny kawałek ma swój dymek - sprawdzamy wierzch i dymki. */
 checks.pasek_mowi_kiedy_wyjechac = (() => {
@@ -990,35 +915,20 @@ checks.pasek_mowi_kiedy_wyjechac = (() => {
     };
     const dymki = () => [...html().matchAll(/data-tip="([^"]*)"/g)].map(m => m[1]).join(' | ');
     const flow = {...FLOW_FIXTURE, starts: '12:25', best_arrival: '12:40',
-                  best_sec: 40 * 60, ride_sec: 15 * 60,
-                  map_from: '12:00', deadline: '12:55', limit_sec: 55 * 60};
-    const bylo = app.timeOpts.ride;
-    // Zakres mapy na pasku jest za ustawieniem deweloperskim.
-    const zakres = document.getElementById('headline-map-range');
-    zakres.checked = true;
-
-    app.timeOpts.ride = false;
+                  best_sec: 40 * 60, limit_sec: 55 * 60};
     app.drawFlow(flow, false);
     const bez = pasek(), bezDymki = dymki();
-    app.timeOpts.ride = true;
-    app.drawFlow(flow, false);
-    const z = pasek(), zDymki = dymki();
 
-    app.timeOpts.ride = bylo;
-    zakres.checked = false;
     app.drawFlow(FLOW_FIXTURE, false);   // mapa wraca do stanu z fixture'a
     return {
         ok: bez.includes('61212:25→12:40') && !bez.includes('40 min')   // plakietki przed godzinami
-            && bez.includes('12:00–12:55') && !bez.includes('55 min')
+            && !bez.includes('55 min') && !bez.includes('12:55')
             && !bez.includes('15 min') && !bez.includes('wyjeżdżasz')
             && bezDymki.includes('Wyjazd 12:25, przyjazd 12:40 - na miejscu za 40 min')
             && bezDymki.includes('Autobus 343, ok. 7 min jazdy.')
             && bezDymki.includes('Przesiadka na przystanku Armii Krajowej, ok. 3 min pieszo.')
-            && bezDymki.includes('Z lewej najszybsza trasa')
-            && bezDymki.includes('od 12:00 i dojeżdżające najpóźniej o 12:55, czyli za 55 min')
-            && !bezDymki.includes('Sama jazda')
-            && z.includes('12:4015 min') && zDymki.includes('Sama jazda: 15 min'),
-        bez, z, bezDymki,
+            && !bezDymki.includes('Mapa rysuje') && !bezDymki.includes('Sama jazda'),
+        bez, bezDymki,
     };
 })();
 
@@ -1429,37 +1339,6 @@ checks.rower_rodzaj_leci_do_serwera = (() => {
             && same_elektryki.includes('bikes=1')
             && !zadne.includes('bikes=1'),
         oba, same_elektryki, zadne,
-    };
-})();
-
-
-/* Debug pod zębatką: dymek roweru i auta mówi, dlaczego przeszły wybór -
-   ale tylko z zapalonym przełącznikiem. Bez niego dymek jest taki jak był. */
-checks.debug_mowi_dlaczego = (() => {
-    const why = {records: ['najwcześniej przy aucie'], beaten: 0,
-                 beaten_by: [], of: 4};
-    const car = {model: 'Clio', plate: 'WE1', at: 600, walk_sec: 180, from: 'Rynek',
-                 to_dest_m: 900, fuel: 80, range: 400, ogarniam: [], why};
-    const place = {name: 'Stacja A', at: 600, walk_sec: 180, from: 'Rynek',
-                   bikes: 3, electric: 0,
-                   why: {records: [], beaten: 2, beaten_by: ['Stacja X', 'Stacja Z'],
-                         of: 9},
-                   rides: [{name: 'Stacja B', options: [
-                       {bike_at: 780, arrival: 1500, vehicles: 1}]}]};
-    const bylo = app.dotOpts.why;
-    app.dotOpts.why = false;
-    const autoBez = app.carTooltipHtml(car);
-    const rowerBez = app.bikeTooltipHtml(place, true);
-    app.dotOpts.why = true;
-    const auto = app.carTooltipHtml(car);
-    const rower = app.bikeTooltipHtml(place, true);
-    app.dotOpts.why = bylo;
-    return {
-        ok: !autoBez.includes('nic go nie bije') && !rowerBez.includes('bije go')
-            && auto.includes('nic go nie bije')
-            && rower.includes('bije go 2 z 9') && rower.includes('Stacja X')
-            && rower.includes('Stacja B'),
-        auto, rower,
     };
 })();
 
@@ -1899,8 +1778,7 @@ checks.etapy_pasek_najpierw_auta_bez_przerwy = (() => {
     });
     const {cars, cars_dest_in_zone, bike_places, bike_places_live, ...bezAut} = FLOW_FIXTURE;
     const fastest = {best_arrival: FLOW_FIXTURE.best_arrival, best_sec: FLOW_FIXTURE.best_sec,
-                     fastest: FLOW_FIXTURE.fastest, starts: FLOW_FIXTURE.starts,
-                     ride_sec: FLOW_FIXTURE.ride_sec};
+                     fastest: FLOW_FIXTURE.fastest, starts: FLOW_FIXTURE.starts};
     const znaczniki = () => (app.flowCarLayer ? app.flowCarLayer.getLayers().length : 0);
 
     app.renderPlan({...FLOW_FIXTURE, cars: [auto('A', 51.09)]}, false);

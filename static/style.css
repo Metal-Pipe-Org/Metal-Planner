@@ -2002,8 +2002,8 @@ body.routes-off #results .notice.loading { display: none; }
 
 /* Pojedynczy numer w grupce - jest też celem myszy: najechanie wskazuje tę
    linię na mapie, kliknięcie otwiera jej propozycję. */
-/* Wielkość numerów siedzi na suwaku "Wielkość numerów" (--chip-scale, patrz
-   TYMCZASOWE w app.js) - domyślnie 1, czyli dokładnie te rozmiary co poniżej. */
+/* Wielkość numerów na mapie ustawia app.js (--chip-scale, look.labelScale);
+   poza mapą zostaje 1, czyli dokładnie te rozmiary co poniżej. */
 .line-chip {
     font-size: calc(11px * var(--chip-scale, 1));
     font-weight: bold;
@@ -2180,20 +2180,12 @@ body.routes-off #results .notice.loading { display: none; }
     border-radius: 5px;
 }
 
-.chip-time {
-    font-size: calc(9px * var(--chip-scale, 1));
-    line-height: calc(11px * var(--chip-scale, 1));
-    color: var(--ink-soft);
-    font-variant-numeric: tabular-nums;
-}
-
 .line-cluster .line-chip-slot:hover .line-chip { color: var(--lc-ink, #fff); }
 .line-cluster .line-chip-slot:hover .line-chip.tram { background: var(--lc, var(--tram)); }
 .line-cluster .line-chip-slot:hover .line-chip.bus { background: var(--lc, var(--bus)); }
 .line-cluster .line-chip-slot:hover .line-chip.train { background: var(--lc, var(--train)); }
 .line-cluster .line-chip-slot:hover .line-chip.cable { background: var(--cable); }
 .line-cluster .line-chip-slot:hover .line-chip.other { background: var(--lc, var(--other)); }
-.line-cluster .line-chip-slot:hover .chip-time { color: var(--ink); }
 
 /* Pasek nad mapą - jedyna liczba, której nie trzeba szukać kursorem. Stoi
    w górnym rzędzie, nad panelem wyszukiwania (z lewej) i pod
@@ -2269,13 +2261,6 @@ body.routes-off #results .notice.loading { display: none; }
     white-space: nowrap;
 }
 
-.headline-icon {
-    flex: none;
-    width: 13px;
-    height: 13px;
-    color: var(--ink-soft);
-}
-
 .headline-arrow { color: var(--ink-faint); margin: 0 -1px; }
 
 /* Plakietki mają odstęp od godzin za nimi, a między sobą stoją ciasno -
@@ -2289,17 +2274,6 @@ body.routes-off #results .notice.loading { display: none; }
     display: inline-flex;
     align-items: center;
     gap: 7px;
-}
-
-/* Kreska zamiast kropki: oddziela najszybszą trasę od zakresu mapy
-   wyraźniej, a nie wygląda na kolejne słowo zdania. */
-.headline-sep {
-    align-self: stretch;
-    box-sizing: content-box;
-    width: 1px;
-    margin: 2px -2px;
-    padding: 0 3px;
-    background: var(--line) content-box;
 }
 
 /* Dymek paska - ten sam wygląd, co dymek ⓘ w ustawieniach. Nad wszystkim,
@@ -3100,8 +3074,6 @@ body:not(.dev-mode) #dev-panel .dev-only { display: none; }
     font-weight: 500;
     color: var(--ink);
 }
-
-#look-dump { font-variant-numeric: tabular-nums; word-break: break-word; }
 
 .field-hint code {
     font-size: 11px;

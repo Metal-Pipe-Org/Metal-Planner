@@ -315,7 +315,6 @@ def test_stacja_po_drodze_zostaje_gdy_jest_najszybsza_przy_swoich_pojazdach(
                   onward={"X": [(9000, 9300, 1)]}, limit=1)
 
     assert {p["id"] for p in places} == {"A", "K"}
-    assert {p["id"]: p["why"]["beaten"] for p in places} == {"A": 0, "K": 0}
 
 
 def test_kropka_tylko_przy_wybranym_przejezdzie(monkeypatch):
@@ -328,20 +327,6 @@ def test_kropka_tylko_przy_wybranym_przejezdzie(monkeypatch):
 
     assert "G" not in {p["id"] for p in jeden}
     assert _przejazdy(dwa) == [("A", "B"), ("G", "B")]
-
-
-def test_podglad_mowi_dlaczego_rower_jest_na_mapie(monkeypatch):
-    """Podgląd pod zębatką (Debug): przy każdej wybranej stacji - w czym
-    jest najlepsza, ile stacji ją bije i które."""
-    _feed(monkeypatch, stations=(A, B, G))
-
-    places = {p["id"]: p for p in _map(onward={"X": [(9000, 9300, 1)]}, limit=2)}
-    a = places["A"]["why"]
-    g = places["G"]["why"]
-
-    assert a["beaten"] == 0 and "najwcześniej przy rowerze" in a["records"]
-    assert g["beaten"] == 1 and g["beaten_by"] == ["Stacja A"]
-    assert "najwcześniej przy rowerze" not in g["records"]
 
 
 def test_bez_kandydatow_nie_liczy_sie_dalsza_droga(monkeypatch):

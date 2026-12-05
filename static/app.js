@@ -1796,8 +1796,7 @@ function endpointPoints() {
 // --- WYGLĄD: wartości do strojenia -----------------------------------------
 //
 // Wartości dobrane przez użytkownika na żywo, na realnej mapie (2026-08-16),
-// suwakami w Ustawieniach Developerskich - sekcja jest z powrotem WIDOCZNA
-// (LOOK_TUNING niżej), żeby dało się stroić dalej.
+// suwakami w Ustawieniach Developerskich, które potem zniknęły.
 //
 // Grubość i krycie niosą tę samą różnicę razem: najbledszy kawałek jest i
 // cieńszy, i bardziej przezroczysty (2 px / 0.3), najjaśniejszy - grubszy i
@@ -1817,14 +1816,6 @@ function endpointPoints() {
 // chwili użycia; skutek zmiany (jeśli jest) wpisuje się w SETTING_EFFECTS.
 const settingsList = $('settings-list');
 const settingsRows = [...settingsList.querySelectorAll('.set-row')];
-
-// JEDYNY przełącznik strojenia wyglądu: `true` pokazuje sekcję „Wygląd mapy"
-// w Ustawieniach Developerskich (i zaczyna pamiętać ustawienia suwaków),
-// `false` chowa ją w całości i zostawia domyślne. Kod suwaków zostaje w repo
-// celowo - patrz znaczniki TYMCZASOWE w index.html i style.css. Dźwięk działa
-// tak samo (wiersze z `data-tuning`).
-const LOOK_TUNING = true;
-const TUNING = {look: LOOK_TUNING};
 
 const SETTINGS_KEY = 'metal-planner:settings';
 
@@ -1879,20 +1870,11 @@ function readStored(key) {
 // ustawienia}; null znaczy, że pola już nazywają się jak id.
 const LEGACY_SETTINGS_KEYS = {
     'metal-planner:dev-prefs': null,
-    'metal-planner:time-prefs': {
-        hover: 'time-hover', ends: 'time-ends', chips: 'time-chips',
-        headline: 'time-show-headline', ride: 'time-ride',
-    },
+    'metal-planner:time-prefs': {},
     'metal-planner:dot-prefs': {
-        size: 'dot-size', rows: 'dot-rows', ttPast: 'tt-past', center: 'dot-center',
-        tipCursor: 'tip-cursor', tipPanel: 'tip-panel', bikeTimes: 'walk-time',
-        bikeRides: 'bike-rides', carTimes: 'car-times', why: 'debug-why',
-        namesZoom: 'names-zoom',
+        ttPast: 'tt-past', bikeTimes: 'walk-time', namesZoom: 'names-zoom',
     },
-    'metal-planner:look-prefs': {
-        maxWeight: 'look-weight', dimFactor: 'look-dim', labelStep: 'look-label-step',
-        labelScale: 'look-label-size', labelOpacity: 'look-label-op',
-    },
+    'metal-planner:look-prefs': {},
 };
 
 // Jednorazowo: kto miał ustawienia pod dawnymi kluczami, nie traci ich.
@@ -1931,15 +1913,13 @@ function storeSetting(key, value) {
 // schowane, więc z pamięci bierze się tylko to, co użytkownik w panelu widzi -
 // schowanej opcji nie miałby czym cofnąć (zgłoszenie #175). Schowana wartość
 // jest tylko pomijana, nie kasowana: po ponownym włączeniu DEV_MODE wraca.
-// To samo dotyczy strojeń wyłączonych stałymi (TUNING). Ustawienie obsolete,
+// Ustawienie obsolete,
 // które zniknęło z menu (miesiąc po dacie z settings.json), wraca do domyślnego:
 // zapamiętana wartość jest pomijana, nie kasowana.
 function restoreSettings() {
     const stored = storedSettings();
     for (const info of SETTINGS.values()) {
-        const row = info.row;
-        if (stored[info.id] === undefined || (info.devOnly && !devMode) || info.expired
-            || (row.dataset.tuning && !TUNING[row.dataset.tuning])) continue;
+        if (stored[info.id] === undefined || (info.devOnly && !devMode) || info.expired) continue;
         writeControl(info.control, stored[info.id]);
     }
 }
@@ -1952,7 +1932,6 @@ collectChangedSettings = () => {
     const changed = {};
     for (const info of SETTINGS.values()) {
         if (info.expired || (info.devOnly && !devMode)) continue;
-        if (info.row.dataset.tuning && !TUNING[info.row.dataset.tuning]) continue;
         if (!differsFromDefault(info)) continue;
         changed[info.id] = readControl(info.control);
     }
@@ -1964,10 +1943,15 @@ const look = {
     maxOpacity: 1,        // krycie najjaśniejszego (w=1)
     minWeight: 2,         // grubość najbledszego kawałka [px]
     casingFrom: 0.45,     // od tej jasności kawałek dostaje białą otoczkę (1 = nigdy)
+    maxWeight: 3,         // grubość najjaśniejszego kawałka [px]
+    dimFactor: 0.22,      // krycie reszty wachlarza, gdy wybrana jest jedna trasa
+    labelStep: 200,       // odstęp grupek numerów [px]
+    labelScale: 0.8,      // wielkość numerów
+    dotSize: 8,           // promień kropki przystanku [px]
 };
 
 const lookOpacity = rel => look.minOpacity + (look.maxOpacity - look.minOpacity) * rel;
-const lookWeight = rel => look.minWeight + (setting('look-weight') - look.minWeight) * rel;
+const lookWeight = rel => look.minWeight + (look.maxWeight - look.minWeight) * rel;
 
 // --- CZAS NA MAPIE ---------------------------------------------------------
 //
@@ -2089,11 +2073,9 @@ function timeAtHover(hit, containerPoint) {
     if (!on) return null;
     const now = timeAtPos(seg, on.pos);
     if (now === null) return null;
-    const a = hit.latlngs[on.i - 1], b = hit.latlngs[on.i];
     return {
         now,
         arrive: typeof seg.arrive === 'number' ? seg.arrive : null,
-        at: L.latLng(a.lat + (b.lat - a.lat) * on.t, a.lng + (b.lng - a.lng) * on.t),
         stop: nearestStopName(seg, on.pos),
     };
 }
@@ -2122,7 +2104,6 @@ let headlineFlow = null;
 // Warstwy "czasu na mapie" - zadeklarowane razem z resztą warstw wachlarza,
 // zanim cokolwiek zdąży je sprzątnąć (clearFlow leci niżej, ale wywołuje się
 // też przy starcie).
-let flowSpanLayer = null;   // kropki "stąd - dotąd" pod kursorem
 let fastestLayer = null;    // najszybsza trasa spod paska nad mapą
 let flowDotLayer = null;    // węzły przesiadkowe wachlarza (patrz flowStopDots)
 let flowEndDots = null;     // kropki startu i celu (patrz endDots)
@@ -2259,13 +2240,9 @@ function drawFlow(flow, refit) {
 // --- pasek nad mapą: ile w ogóle trwa ta podróż ----------------------------
 //
 // Jedyna liczba na mapie, której nie trzeba szukać kursorem - i jedyna, która
-// odpowiada na pytanie zadawane najpierw: "ile to w ogóle zajmuje". Podaje
-// dwie granice całego wachlarza: najszybszy dojazd i najpóźniejszy, jaki mapa
-// jeszcze rysuje.
-// Najechanie na najszybszy czas pokazuje, KTÓRĄ trasą się go osiąga - obie
-// liczby przychodzą z serwera (best_sec/limit_sec/fastest), razem z gotową
-// geometrią tej trasy. Obie strony paska podają godzinę i czas jazdy w tej
-// samej kolejności, żeby dało się je czytać jednym spojrzeniem.
+// odpowiada na pytanie zadawane najpierw: "ile to w ogóle zajmuje".
+// Najechanie na najszybszy czas pokazuje, KTÓRĄ trasą się go osiąga - liczby
+// przychodzą z serwera (best_sec/fastest), razem z gotową geometrią tej trasy.
 
 function showFastest() {
     hideFastest();
@@ -2339,25 +2316,12 @@ function headlineChips(legs) {
     return parts.join('');
 }
 
-// Piktogramy paska - jednobarwne i na currentColor, z tej samej rodziny co
-// WALK_ICON: emoji wyglądałyby na każdym systemie inaczej.
-const HEADLINE_RIDE_ICON =
-    '<svg class="headline-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<rect x="3" y="1.8" width="10" height="10.4" rx="2" fill="none" stroke="currentColor"'
-    + ' stroke-width="1.6"/><path d="M3.4 7.4h9.2M5.4 12.2v2M10.6 12.2v2" fill="none"'
-    + ' stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
-const HEADLINE_MAP_ICON =
-    '<svg class="headline-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<path d="M1.8 3.6 5.8 2l4.4 1.8 4-1.6v10.2l-4 1.6-4.4-1.8-4 1.6z M5.8 2v10.2'
-    + 'M10.2 3.8V14" fill="none" stroke="currentColor" stroke-width="1.4"'
-    + ' stroke-linejoin="round"/></svg>';
-
 function renderTimeHeadline() {
     const el = $('time-headline');
     if (!el) return;
     hideHeadlineTip();
     const flow = headlineFlow;
-    if (!setting('time-show-headline') || !flow || typeof flow.best_sec !== 'number') {
+    if (!flow || typeof flow.best_sec !== 'number') {
         el.hidden = true;
         el.innerHTML = '';
         hideFastest();
@@ -2368,16 +2332,8 @@ function renderTimeHeadline() {
     // przez escAttr w jednym miejscu, a nie sklejany z esc() po kawałku.
     const item = (cls, tip, html) =>
         `<span class="headline-item${cls}" data-tip="${escAttr(tip)}">${html}</span>`;
-    // Zanim przyjdzie mapa, pasek zna tylko najszybszą trasę - zakresu mapy
-    // jeszcze nie ma.
+    // Zanim przyjdzie mapa, pasek zna tylko najszybszą trasę.
     const mapped = typeof flow.limit_sec === 'number';
-    const showMapRange = $('headline-map-range').checked;
-    // Sama jazda to osobna liczba na życzenie.
-    const ride = setting('time-ride') && typeof flow.ride_sec === 'number'
-        ? item('', `Sama jazda: ${fmtMins(flow.ride_sec)}, od odjazdu pierwszego pojazdu`
-                   + ' do celu, bez czekania na niego.',
-               `${HEADLINE_RIDE_ICON}<b>${esc(fmtMins(flow.ride_sec))}</b>`)
-        : '';
     // Słowa zeszły do dymków (zgłoszenie #247): w pasku zostają godziny,
     // czasy i plakietki, czytane jednym spojrzeniem jak podsumowanie trasy
     // w Google Maps czy Jakdojade, a każdy kawałek tłumaczy się sam po
@@ -2405,25 +2361,9 @@ function renderTimeHeadline() {
                      + ' wyszukania).',
                `<b>${esc(flow.starts)}</b><span class="headline-arrow" aria-hidden="true">→</span>`
                + `<b>${esc(flow.best_arrival)}</b>`)
-        + ride
         + '</span>'
-        // Zakres mapy i jego przycisk to jedna całość: zawinięty pasek przenosi
-        // je razem, a nie zostawia samotnego przycisku w drugiej linijce.
-        // Sam zakres jest za ustawieniem deweloperskim; znacznik .headline-map
-        // zostaje także bez niego, bo mówi, że mapa już przyszła.
-        + (mapped
-            ? '<span class="headline-map">'
-              + (showMapRange
-                  ? '<span class="headline-sep" aria-hidden="true"'
-                    + ' data-tip="Z lewej najszybsza trasa, z prawej godziny, które obejmuje mapa."></span>'
-                    + item(' headline-limit', `Mapa rysuje dojazdy wyjeżdżające od ${flow.map_from}`
-                                              + ` i dojeżdżające najpóźniej o ${flow.deadline}`
-                                              + (flow.arrive_by ? '.'
-                                                 : `, czyli za ${fmtMins(flow.limit_sec)} od wyszukania.`),
-                           `${HEADLINE_MAP_ICON}<b>${esc(flow.map_from)}</b>–<b>${esc(flow.deadline)}</b>`)
-                  : '')
-              + '</span>'
-            : '');
+        // Znacznik .headline-map mówi, że mapa już przyszła.
+        + (mapped ? '<span class="headline-map"></span>' : '');
     el.hidden = false;
     const best = el.querySelector('.headline-best');
     best.addEventListener('mouseenter', showFastest);
@@ -2586,11 +2526,11 @@ if (devPanel) devPanel.addEventListener('transitionend', placeTimeHeadline);
 // rzadkiej okolicy potrafił zejść z 57% opisanych korytarzy na 14%, nie
 // oszczędzając ani procenta ekranu. Blade korytarze dostają więc numer wtedy,
 // gdy zostało dla niego miejsce - i tylko trochę bledszy.
-// Odstęp grupek i ich wielkość siedzą na suwakach (look-label-step, look-label-size) -
-// "co ile numerów" i "jak duże numery" to dokładnie te dwie rzeczy, którymi
-// reguluje się, jak natrętne są numery na mapie.
-const labelStepPx = () => setting('look-label-step');
-const labelRepeatPx = () => setting('look-label-step') * 1.6;  // ten sam skład nie częściej niż co tyle
+// Odstęp grupek i ich wielkość (look.labelStep, look.labelScale) - "co ile
+// numerów" i "jak duże numery" to dokładnie te dwie rzeczy, którymi reguluje
+// się, jak natrętne są numery na mapie.
+const labelStepPx = () => look.labelStep;
+const labelRepeatPx = () => look.labelStep * 1.6;  // ten sam skład nie częściej niż co tyle
 const LABEL_EDGE_PX = 14;        // margines kadru - grupka nie może wystawać za mapę
 const LABEL_GAP_PX = 4;          // odstęp między sąsiednimi grupkami
 const LABEL_MAX = 60;            // sufit, żeby mapa nie zamieniła się w ścianę liczb
@@ -2600,7 +2540,6 @@ const CHIP_PAD_PX = 10;          // ...plus jej własne obramowanie i wcięcie
 const CHIP_GAP_PX = 3;
 const CHIP_ROW_PX = 17;
 const CLUSTER_PAD_PX = 4;
-const CHIP_TIME_ROW_PX = 11;     // dodatkowy wiersz grupki, gdy pod numerem stoi czas
 // Najgęstsze korytarze Wrocławia mają po 10 linii - jednym rządkiem to 260 px,
 // czyli pasek przez jedną trzecią ekranu, którego i tak nie da się objąć
 // wzrokiem. Łamiemy więc grupkę na wiersze: kwadratowa plamka czyta się jako
@@ -2620,23 +2559,16 @@ function clusterRows(roster) {
     pojedynczy numer. */
 function clusterBox(roster) {
     const rows = clusterRows(roster);
-    const scale = setting('look-label-size');   // numery rosną razem z suwakiem - i tak samo ich kolizje
-    // Czas pod numerkiem powiększa grupkę w obu wymiarach, więc musi wejść
-    // do POMIARU, nie tylko do rysowania - inaczej grupki zaczęłyby na siebie
-    // wchodzić (kolizje liczą się z tego pudełka, patrz placeLineLabels).
-    const chars = l => (setting('time-chips')
-        ? Math.max(String(l.num).length, 5)   // "16:04" bywa szersze niż sam numer
-        : String(l.num).length);
-    const rowPx = CHIP_ROW_PX + (setting('time-chips') ? CHIP_TIME_ROW_PX : 0);
+    const scale = look.labelScale;   // numery rosną razem ze skalą - i tak samo ich kolizje
     let width = 0;
     for (const row of rows) {
         let w = 2 * CLUSTER_PAD_PX;
         row.forEach((l, i) => {
-            w += CHIP_PAD_PX + CHIP_CHAR_PX * chars(l) + (i ? CHIP_GAP_PX : 0);
+            w += CHIP_PAD_PX + CHIP_CHAR_PX * String(l.num).length + (i ? CHIP_GAP_PX : 0);
         });
         width = Math.max(width, w * scale);
     }
-    return [width, (rows.length * rowPx + 2 * CLUSTER_PAD_PX) * scale];
+    return [width, (rows.length * CHIP_ROW_PX + 2 * CLUSTER_PAD_PX) * scale];
 }
 
 /** Punkty na ścieżce co `stepPx` PIKSELÓW EKRANU, pomijając te poza kadrem.
@@ -2712,10 +2644,7 @@ function placeLineLabels() {
         if (same && same.some(p => p.distanceTo(c.at) < labelRepeatPx())) continue;
         boxes.push(box);
         if (same) same.push(c.at); else byKey.set(c.key, [c.at]);
-        markers.push(clusterMarker(
-            map.containerPointToLatLng(c.at), c.roster, c.w,
-            setting('time-chips') ? chipTimesAt(c.at, c.roster) : null,
-        ));
+        markers.push(clusterMarker(map.containerPointToLatLng(c.at), c.roster, c.w));
     }
 
     flowLabelLayer = L.layerGroup(markers).addTo(map);
@@ -2724,11 +2653,6 @@ function placeLineLabels() {
     placeStopNames();
 }
 
-/** Godzina dla KAZDEJ linii grupki z osobna - o ktorej ta linia jest w tym
-    miejscu. Grupka opisuje caly wspolny korytarz, a jego linie jada tedy o
-    roznych porach, wiec jedna liczba na cala grupke bylaby godzina tylko
-    jednej z nich. Liczy sie tylko przy wlaczonym przelaczniku, bo to
-    dodatkowe trafienie w geometrie na kazda postawiona grupke. */
 /** Kawałek, o którym mówimy, gdy pod kursorem leży kilka kawałków TEJ SAMEJ
     linii. To różne KURSY: ten sam przystanek potrafi wypaść u nich o godzinach
     różniących się o kwadrans. `flowHits` są posortowane po odległości w
@@ -2751,46 +2675,32 @@ function hitFor(hits, num, kind) {
     return best;
 }
 
-function chipTimesAt(at, roster) {
-    const hits = flowHitsAt(at);
-    return roster.map(l => {
-        const hit = hitFor(hits, l.num, l.kind);
-        const when = hit ? timeAtHover(hit, at) : null;
-        return when ? when.now : null;
-    });
-}
-
 /** Grupka numerów - TA SAMA na mapie i na plakietkach schematu: ten sam
     wygląd i to samo wskazywanie linii najechaniem na numer. */
-function clusterHtml(roster, times) {
+function clusterHtml(roster) {
     let index = 0;
     const rows = clusterRows(roster).map(row =>
         '<span class="line-cluster-row">' + row.map(l => {
-            const sec = times ? times[index] : null;
             // Slot jest celem myszy (patrz bindCluster) - dzięki temu wskazanie
             // linii działa tak samo, gdy kursor stoi na czasie pod numerem.
-            const html = `<span class="line-chip-slot" data-i="${index++}" `
+            return `<span class="line-chip-slot" data-i="${index++}" `
                 + `data-num="${escAttr(l.num)}" data-kind="${escAttr(l.kind)}">`
                 + `<span class="line-chip ${escClass(l.kind)}"${lineStyle(l.kind, l.num)}>${esc(l.num)}</span>`
-                + (times
-                    ? `<span class="chip-time">${sec === null ? '' : esc(fmtClock(sec))}</span>`
-                    : '')
                 + '</span>';
-            return html;
         }).join('') + '</span>',
     ).join('');
     return `<span class="line-cluster">${rows}</span>`;
 }
 
-function clusterMarker(at, roster, weight, times) {
+function clusterMarker(at, roster, weight) {
     const marker = L.marker(at, {
         icon: L.divIcon({
             className: 'line-cluster-anchor',
-            html: clusterHtml(roster, times),
+            html: clusterHtml(roster),
             iconSize: null,
         }),
         keyboard: false,
-        opacity: (flowDimmed ? 0.25 : 0.65 + 0.35 * weight) * setting('look-label-op'),
+        opacity: flowDimmed ? 0.25 : 0.65 + 0.35 * weight,
     });
     marker.roster = roster;
     return marker;
@@ -2817,7 +2727,7 @@ let flowDimmed = false;
 function dimFlow(dim) {
     flowDimmed = dim;
     for (const part of flowParts) {
-        part.layer.setStyle({opacity: dim ? part.opacity * setting('look-dim') : part.opacity});
+        part.layer.setStyle({opacity: dim ? part.opacity * look.dimFactor : part.opacity});
     }
     // Wybrana trasa ma własne kropki na swoich przystankach - te z wachlarza
     // leżałyby na nich i pytały o to samo dwa razy.
@@ -2973,7 +2883,7 @@ function segTipHtml(tip) {
     ta sama liczba, z ktorej policzona jest jasnosc tego kawalka, wiec kolor
     i godzina nigdy nie moga powiedziec czegos innego. */
 function flowTipTimeHtml(when) {
-    if (!setting('time-hover') || !when) return '';
+    if (!when) return '';
     let html = '<span class="flow-tip-time">'
         + `<b>${esc(fmtClock(when.now))}</b>`
         + '<span class="flow-tip-what">tu jesteś'
@@ -2987,23 +2897,6 @@ function flowTipTimeHtml(when) {
     html += '<span class="flow-tip-goal">stąd w <b>'
         + `${esc(fmtMins(left))}</b> u celu (<b>${esc(fmtClock(when.arrive))}</b>)</span>`;
     return html;
-}
-
-// Godzina w dymku dotyczy JEDNEGO PUNKTU, a pod kursorem swieci sie cala
-// linia - ta kropka mowi wiec, ktorego dokladnie punktu. Siedzi na linii, nie
-// pod kursorem: kursor bywa kilka pikseli obok, a godzina jest liczona dla
-// miejsca NA torze.
-function showTimeDot(when) {
-    hideTimeDot();
-    if (!setting('time-ends') || !when) return;
-    flowSpanLayer = L.circleMarker(when.at, {
-        radius: 5, color: '#111', weight: 2, opacity: 0.9,
-        fillColor: '#fff', fillOpacity: 1, interactive: false,
-    }).addTo(map);
-}
-
-function hideTimeDot() {
-    if (flowSpanLayer) { map.removeLayer(flowSpanLayer); flowSpanLayer = null; }
 }
 
 /** Podświetlenie CAŁEJ wskazanej linii: wszystkie jej narysowane kawałki,
@@ -3072,24 +2965,17 @@ function renderFlowPick() {
     const sel = flowPick.options[flowPick.index];
     if (sel.hit) showLineHighlight(sel.num, sel.kind);
     else hideLineHighlight();
-    // Liczone RAZ: ta sama chwila opisuje i dymek, i kropke na linii.
-    const when = setting('time-hover') ? timeAtHover(sel.hit, flowPickPoint) : null;
-    showTimeDot(when);
+    const when = timeAtHover(sel.hit, flowPickPoint);
     const html = flowPickHtml(when);
-    if (setting('tip-cursor')) {
-        if (!flowTooltip) {
-            // setLatLng MUSI być przed addTo: Leaflet przy dodawaniu od razu liczy
-            // pozycję dymka i bez współrzędnych rzuca wyjątkiem w środku addTo -
-            // przez co dymek nigdy nie powstawał (a każdy ruch myszy nad korytarzem
-            // próbował go stworzyć od nowa i wysypywał się w tym samym miejscu).
-            flowTooltip = L.tooltip({direction: 'top', offset: [0, -6]})
-                .setLatLng(flowPickAt).addTo(map);
-        }
-        flowTooltip.setLatLng(flowPickAt).setContent(html);
-    } else if (flowTooltip) {
-        map.removeLayer(flowTooltip);
-        flowTooltip = null;
+    if (!flowTooltip) {
+        // setLatLng MUSI być przed addTo: Leaflet przy dodawaniu od razu liczy
+        // pozycję dymka i bez współrzędnych rzuca wyjątkiem w środku addTo -
+        // przez co dymek nigdy nie powstawał (a każdy ruch myszy nad korytarzem
+        // próbował go stworzyć od nowa i wysypywał się w tym samym miejscu).
+        flowTooltip = L.tooltip({direction: 'top', offset: [0, -6]})
+            .setLatLng(flowPickAt).addTo(map);
     }
+    flowTooltip.setLatLng(flowPickAt).setContent(html);
     // Okienko w rogu należy do TABLICY ODJAZDÓW i tylko do niej: „tu jesteś,
     // stąd w 14 min u celu" mówi o punkcie pod kursorem, więc czyta się je
     // tam, gdzie stoi kursor, a nie w drugim końcu ekranu. Kropka traci tu
@@ -3100,7 +2986,6 @@ function renderFlowPick() {
 
 function clearFlowHover() {
     hideLineHighlight();
-    hideTimeDot();
     if (flowTooltip) { map.removeLayer(flowTooltip); flowTooltip = null; }
     flowPick = null;
     flowPickAt = null;
@@ -3240,7 +3125,6 @@ function lineStopDot(st, color) {
     dot.on('mouseover', () => {
         hoveredLineStop = dot;
         // Dymek linii i dymek przystanku stałyby jeden na drugim.
-        hideTimeDot();
         if (flowTooltip) { map.removeLayer(flowTooltip); flowTooltip = null; }
     });
     dot.on('mouseout', () => { if (hoveredLineStop === dot) hoveredLineStop = null; });
@@ -3542,7 +3426,7 @@ const flowPanel = $('flow-panel');
 const flowPanelBody = $('flow-panel-body');
 
 function showSidePanel(html) {
-    if (!flowPanel || !setting('tip-panel')) return;
+    if (!flowPanel) return;
     flowPanelBody.innerHTML = html;
     flowPanel.hidden = false;
     placeTimeHeadline();    // okienko stoi obok paska i zmienia wysokość z treścią
@@ -3565,9 +3449,9 @@ function hideSidePanel() {
     więc pytanie ich o cokolwiek pokazywałoby rozkład punktu, którego nie
     widać. */
 function seedStartPanel() {
-    if (!setting('tip-panel') || !flowPanel) return;
+    if (!flowPanel) return;
     // Nie wyrywamy okienka spod ręki: przerysowanie w trakcie najeżdżania
-    // (suwaki wyglądu) ma zostawić to, na co użytkownik właśnie patrzy.
+    // ma zostawić to, na co użytkownik właśnie patrzy.
     if (hoveredStopDot || flowPick) return;
     const dot = startDotIn(journeyLayer) || startDotIn(flowDotLayer);
     if (!dot) return;
@@ -3596,16 +3480,14 @@ const timetableCache = new Map();
 // Która kropka jest pod kursorem - patrz handleFlowHover.
 let hoveredStopDot = null;
 
-// Promienie idą z ustawień (sekcja „Wygląd mapy"), więc to nie są stałe,
-// tylko wartości czytane przy każdym rysowaniu - stąd funkcje, nie obiekty.
 const STOP_DOT_STYLE = {radius: 5, weight: 3, color: '#263238',
                         fillColor: '#fff', fillOpacity: 1};
 
-const journeyDotStyle = () => ({
+const JOURNEY_DOT_STYLE = {
     ...STOP_DOT_STYLE,
-    radius: setting('dot-size'),
-    weight: Math.min(4, Math.max(2, Math.round(setting('dot-size') * 0.5))),
-});
+    radius: look.dotSize,
+    weight: Math.min(4, Math.max(2, Math.round(look.dotSize * 0.5))),
+};
 
 const TIP_LOADING = '<div class="tt-note">Ładowanie…</div>';
 
@@ -3695,7 +3577,7 @@ function timetableLinesHtml(data, mapSec) {
     // Linie, na które według mapy już się nie zdąży (same szare godziny), na
     // koniec - przy ciasnym suwaku nie mogą wypchnąć tych, w które się wsiądzie.
     rows.sort((a, b) => (b.zdazy - a.zdazy) || (a.first - b.first));
-    const list = rows.slice(0, timetableRows());
+    const list = rows.slice(0, TIMETABLE_ROWS_MAX);
     const flows = list.some(r => FLOW_ICONS[r.d.flow]);
     // Nadmiar zwija się do końca okna: godzina ostatniego kursu, którym się
     // zdąży, a nie kolejne pozycje. Tylko gdy lista sięga końca mapy
@@ -3724,16 +3606,11 @@ function timetableLinesHtml(data, mapSec) {
 // nie mieści się w dymku obok numeru i kierunku.
 const TT_TIMES_MAX = 6;
 
-// Ile wierszy pokazuje dymek - suwak w panelu, sekcja „Przystanki, rowery i Traficary”.
-// Rzecz do dostrojenia PRZY MAPIE, bo o tym, ile wierszy jest za dużo,
-// decyduje to, ile z niej zasłaniają - a tego nie widać z pliku konfiguracji.
+// Ile wierszy pokazuje dymek. Rzecz do dostrojenia PRZY MAPIE, bo o tym, ile
+// wierszy jest za dużo, decyduje to, ile z niej zasłaniają - a tego nie widać
+// z pliku konfiguracji.
 const TIMETABLE_ROWS_MAX = 20;  // wyżej dymek przykrywa mapę, o którą się pyta
 const TIMETABLE_FETCH = 40;     // ...a tyle pobieramy, bo część odsiewamy
-
-/** Suwak ma swój sufit w atrybucie, ale ten tutaj bywa niższy. */
-function timetableRows() {
-    return Math.max(1, Math.min(Math.round(setting('dot-rows')), TIMETABLE_ROWS_MAX));
-}
 
 const lineKey = l => `${l.kind} ${l.num} ${l.headsign}`;
 
@@ -3979,8 +3856,8 @@ function loadTimetable(dot, where, sec) {
         : {lat: where.lat, lon: where.lon, date, day_offset: dayOffset, from_sec: from};
     // Z zapasem PRZY KAŻDEJ kropce, nie tylko przy węźle wachlarza: przy
     // węźle część odjazdów odsiewamy, a przy kropce wybranej trasy pytamy
-    // o tyle, ile suwak w ogóle pozwala pokazać. Bez tego serwerowa domyślna
-    // ósemka byłaby cichym sufitem mocniejszym od suwaka.
+    // o tyle, ile tablica w ogóle pokazuje (TIMETABLE_ROWS_MAX). Bez tego
+    // serwerowa domyślna ósemka byłaby cichym sufitem mocniejszym od niego.
     // Kropka mapy pyta do końca mapy, nie o sztuki: na ruchliwym węźle
     // czterdzieści odjazdów wszystkich linii kończyło się przed godziną,
     // o której pasażer tu staje, i kursy z mapy wypadały przed odsiewem
@@ -4036,16 +3913,10 @@ function stopDot(point, where, sec, style) {
     // Czym ta kropka jest - żeby dało się ją "najechać" bez kursora.
     dot.where = where;
     dot.sec = sec;
-    // Dymek istnieje tylko wtedy, gdy jest włączony: Leaflet otwiera związany
-    // dymek sam, na mouseover, więc "nie pokazuj go" nie da się zrobić inaczej
-    // niż nie wiążąc go wcale. Przełącznik przerysowuje mapę (patrz applyDots),
-    // więc kropki powstają od nowa z aktualnym ustawieniem.
-    if (setting('tip-cursor')) {
-        dot.bindTooltip(TIP_LOADING, {
-            direction: 'top', offset: [0, -6], opacity: 1,
-            className: 'timetable-tip',
-        });
-    }
+    dot.bindTooltip(TIP_LOADING, {
+        direction: 'top', offset: [0, -6], opacity: 1,
+        className: 'timetable-tip',
+    });
     dot.on('mouseover', () => {
         hoveredStopDot = dot;
         timetableTarget = dot;
@@ -4096,8 +3967,8 @@ const flowDotStyle = (w = 1) => {
     const krycie = lookOpacity(Math.max(0, Math.min(1, Number(w) || 0)));
     return {
         ...FLOW_DOT_STYLE,
-        radius: Math.max(2, setting('dot-size') - 1),
-        weight: Math.min(3, Math.max(1.5, Math.round(setting('dot-size') * 0.4))),
+        radius: Math.max(2, look.dotSize - 1),
+        weight: Math.min(3, Math.max(1.5, Math.round(look.dotSize * 0.4))),
         opacity: krycie,
         fillOpacity: krycie,
     };
@@ -4165,10 +4036,9 @@ function endpointDot(name, style) {
 
 /** Gdzie postawić kropkę węzła. Obie współrzędne liczy backend (patrz
     planner._transfer_nodes): `lat`/`lon` to słupek, z którego wzięta jest
-    godzina, `clat`/`clon` - środek wszystkich słupków tego miejsca.
-    Przełącznik tylko wybiera, bo nie ma tu czego dopytywać. */
+    godzina, `clat`/`clon` - środek wszystkich słupków tego miejsca. */
 function nodePoint(node) {
-    return setting('dot-center') && node.clat !== undefined
+    return node.clat !== undefined
         ? [node.clat, node.clon]
         : [node.lat, node.lon];
 }
@@ -4223,29 +4093,9 @@ function carTooltipHtml(car) {
         ...(lastFlow.cars_dest_in_zone === false ? [
             '<b>⚠ Cel poza strefą Traficara — tam auta nie oddasz</b>',
         ] : []),
-        ...(setting('car-times') ? [
-            `W celu ok. ${fmtClock(car.arrival)} — ${fmtMins(car.drive_sec)} ` +
-            'jazdy z ruszeniem i parkowaniem',
-        ] : []),
         `Paliwo ${car.fuel}%, zasięg ${car.range} km`,
         ogarniamText(car.ogarniam),
-        ...(setting('debug-why') && car.why ? [
-            whyText(car.why),
-        ] : []),
     ].join('<br>');
-}
-
-/** Debug: dlaczego rower albo auto przeszło wybór (pole `why`, patrz
-    bikes._why i traficar._why) - w czym jest najlepsze i co je bije. Poziom
-    to liczba tych, które je biją: 0 znaczy, że nie bije go nic. */
-function whyText(why) {
-    const parts = [];
-    if (why.records.length) parts.push(`najlepszy: ${why.records.join(', ')}`);
-    parts.push(why.beaten
-        ? `bije go ${why.beaten} z ${why.of}: ${why.beaten_by.map(esc).join(', ')}` +
-          (why.beaten > why.beaten_by.length ? ' …' : '') + ` (poziom ${why.beaten})`
-        : `nic go nie bije (z ${why.of})`);
-    return `<i>${parts.join(' · ')}</i>`;
 }
 
 /** Program „Ogarniam" (w feedzie: `discounts`) - co przy tym aucie jest do
@@ -4371,18 +4221,6 @@ function bikeTooltipHtml(place, live) {
     const rows = [`<b>${esc(place.name || 'Rower luzem')}</b>`];
     rows.push(reachLineHtml(place, 'przy rowerze'));
     rows.push(bikeCountLine(place, live));
-    if (setting('debug-why') && place.why) {
-        // Wybór przechodzi STACJA (punkt 16), więc powód stoi przy niej, a pod
-        // nim podróże, które stacja pokazuje - każda ze swoimi trzema liczbami.
-        rows.push(whyText(place.why));
-        for (const ride of place.rides) {
-            for (const option of ride.options) {
-                rows.push(`→ ${esc(ride.name)}: przy rowerze ` +
-                          `${fmtClock(option.bike_at)}, w celu ` +
-                          `${fmtClock(option.arrival)}, pojazdów ${option.vehicles}`);
-            }
-        }
-    }
     return rows.join('<br>');
 }
 
@@ -4425,10 +4263,9 @@ function showBikeRides(place) {
     flowBikeRideLayer = L.layerGroup(bikeRideLayers(place, true)).addTo(map);
 }
 
-/** Przejazdy wszystkich kropek naraz (przełącznik pod zębatką) - z kreskami,
-    stacjami końcowymi i etykietkami, tak samo jak pod kursorem. Przejazdów
-    jest tyle, ile przeszło wybór (suwak pod zębatką), więc nie robi się z tego
-    ściana tekstu. */
+/** Przejazdy wszystkich kropek naraz - z kreskami, stacjami końcowymi
+    i etykietkami, tak samo jak pod kursorem. Przejazdów jest tyle, ile
+    przeszło wybór, więc nie robi się z tego ściana tekstu. */
 function showAllBikeRides(places) {
     clearBikeRides();
     const layers = [];
@@ -4580,7 +4417,7 @@ function legLayers(legs, {preview}) {
         const firstRide = legs.find(l => l.kind === 'ride');
         for (const leg of legs) {
             if (leg.kind !== 'ride' || !leg.path || leg.path.length < 2) continue;
-            const style = journeyDotStyle();
+            const style = JOURNEY_DOT_STYLE;
             // Wsiadanie do PIERWSZEGO przejazdu to z definicji przystanek,
             // z którego się wyrusza - nie ma tu czego rozpoznawać.
             const start = leg === firstRide;
@@ -4599,7 +4436,7 @@ function drawJourney(index, keepView) {
     journeyLayer = L.layerGroup(legLayers(journey.legs, {preview: false})).addTo(map);
     dimFlow(true);
     seedStartPanel();
-    // Przy przerysowaniu w miejscu (suwaki wyglądu) nie wyrywamy widoku -
+    // Przy przerysowaniu w miejscu nie wyrywamy widoku -
     // kadrujemy tylko wtedy, gdy trasa i tak nie mieści się w kadrze.
     const points = [...journey.legs.flatMap(leg => leg.path || []), ...endpointPoints()];
     if (!keepView || !map.getBounds().contains(L.latLngBounds(points))) fitTo(points);
@@ -5585,11 +5422,8 @@ function queryParams() {
     const params = new URLSearchParams({
         time: $('time').value,
         date: $('date').value,
-        cars: $('car-count').value,
-        bike_count: $('bike-count').value,
         car_vans: $('car-vans').checked ? '1' : '0',
         car_horizon_h: $('cars-horizon').value,
-        walking: $('walking').checked ? '1' : '0',
         bike_electric: bikeElectricOn ? '1' : '0',
         bike_regular: bikeRegularOn ? '1' : '0',
         transfer_gain_sec: (Number($('transfer-gain').value) * 60).toFixed(0),
@@ -9157,8 +8991,6 @@ function repaintLineColors() {
 
 // Zmiana rysuje stan (`paint`, też na starcie) i/albo coś robi po ruchu (`react`).
 const SETTING_EFFECTS = {
-    'car-count': {react: replanSoon()},
-    'bike-count': {react: replanSoon()},
     'transfer-gain': {react: replanSoon()},
     'walk-pace': {react: replanSoon()},
     'bike-kmh': {react: replanSoon()},
@@ -9179,13 +9011,6 @@ const SETTING_EFFECTS = {
     // Schemat przychodzi zawsze z mapą, więc włączenie tylko go rysuje (i mapa
     // kadruje się obok niego przy następnym wyszukaniu).
     'scheme-on': {react: () => { if (lastSchemeData) renderScheme(lastSchemeData); }},
-    // Chodzenie pieszo zmienia odpowiedź serwera, jak dostawczaki.
-    'walking': {react: () => {
-        if (!startInput.value || !endInput.value) return;
-        loadPlan('quiet').catch(() => showError('Nie udało się połączyć z serwerem.'));
-    }},
-    // Zakres mapy na pasku to tylko podgląd: zmiana przerysowuje pasek, bez nowego zapytania.
-    'headline-map-range': {react: () => renderTimeHeadline()},
     // Odległość albo czas przy przejściach i rowerze - wszędzie naraz: dymki
     // i kropki na mapie oraz schemat.
     'walk-time': {react: () => { applyDotOpts(); if (lastSchemeData) renderScheme(lastSchemeData); }},
@@ -9214,33 +9039,11 @@ const SETTING_EFFECTS = {
         // jak brzmi wybrana głośność.
         if (level !== 'off') playPipeDrop();
     }},
-    'dot-size': {react: debounced(() => applyDotOpts(), 60)},   // przeciąganie suwaka: jedno przemalowanie na klatkę
-    'dot-rows': {react: reloadTimetable},
     'tt-past': {react: reloadTimetable},
     'names-zoom': {react: () => placeStopNames()},
-    // Te suwaki nie dotykają serwera - mapa przemalowuje się natychmiast,
-    // z ostatniej odpowiedzi (lastFlow), bez ponownego zapytania.
-    'look-weight': {react: debounced(() => applyLook(), 60)},
-    'look-dim': {react: debounced(() => applyLook(), 60)},
-    'look-label-step': {react: debounced(() => applyLook(), 60)},
-    'look-label-size': {react: debounced(() => applyLook(), 60)},
-    'look-label-op': {react: debounced(() => applyLook(), 60)},
 };
-// Przełączniki, które tylko przemalowują z lastFlow, bez zapytania do serwera.
-for (const id of ['time-hover', 'time-ends', 'time-chips', 'time-show-headline', 'time-ride']) {
-    SETTING_EFFECTS[id] = {react: () => applyTimeOpts()};
-}
 for (const id of ['vehicles-direction', 'vehicles-stats']) {
     SETTING_EFFECTS[id] = {react: () => renderVehicles()};
-}
-for (const id of ['dot-center', 'tip-cursor', 'tip-panel', 'bike-rides',
-                  'car-times', 'debug-why']) {
-    SETTING_EFFECTS[id] = {react: () => applyDotOpts()};
-}
-
-// Strojenia schowane stałą (LOOK_TUNING) nie mają wiersza w panelu.
-for (const row of settingsRows) {
-    if (row.dataset.tuning) row.hidden = !TUNING[row.dataset.tuning];
 }
 
 for (const info of SETTINGS.values()) {
@@ -9330,31 +9133,7 @@ for (const type of ['input', 'change']) {
     }, true);   // faza przechwytywania: działa też dla zdarzeń, które nie bąblują
 }
 
-// --- wygląd mapy: przemalowanie suwakami (schowane, patrz LOOK_TUNING) -----
-//
-// Wartości są już dobrane (siedzą w index.html jako domyślne), więc cała
-// sekcja jest domyślnie schowana - `LOOK_TUNING = true` przywraca ją, gdyby
-// trzeba było stroić od nowa.
-// Grubość linii to grubość najjaśniejszej: każda linia jest najjaśniejsza
-// (patrz look-weight w index.html).
-
-/** Przemalowanie z ostatniej odpowiedzi - bez zapytania do serwera. Wybrana
-    trasa rysuje się na nowo NA WIERZCHU przemalowanego wachlarza (kolejność
-    warstw w canvasie to kolejność dokładania). */
-function applyLook() {
-    document.documentElement.style.setProperty('--chip-scale', setting('look-label-size'));
-    if (lastFlow) drawFlow(lastFlow, false);
-    if (selectedJourney !== null) drawJourney(selectedJourney, true);
-    const dump = $('look-dump');
-    if (dump) {
-        dump.textContent = [
-            ...Object.entries(look),
-            ...[...SETTINGS.keys()].filter(id => id.startsWith('look-') && SETTINGS.get(id).kind === 'range')
-                .map(id => [id, setting(id)]),
-        ].map(([k, v]) => `${k}: ${v}`).join(', ');
-    }
-}
-document.documentElement.style.setProperty('--chip-scale', setting('look-label-size'));
+document.documentElement.style.setProperty('--chip-scale', look.labelScale);
 
 // --- dźwięk: spadająca metalowa rura ---------------------------------------
 //
@@ -9519,16 +9298,6 @@ function playPipeDrop() {
     if (started && started.catch) started.catch(() => {});
 }
 
-// --- przełączniki "czasu na mapie" -----------------------------------------
-//
-// Nic tu nie rusza serwera: wszystkie liczby są już w ostatniej odpowiedzi
-// (lastFlow), więc przełącznik przemalowuje mapę natychmiast, bez zapytania.
-function applyTimeOpts() {
-    if (lastFlow) drawFlow(lastFlow, false);   // grupki i pasek liczą się od nowa
-    else renderTimeHeadline();
-    renderFlowPick();                          // dymek pod kursorem, jeśli akurat wisi
-}
-
 // --- kropki przystanków i miejsce na rozkład -------------------------------
 //
 // Też bez zapytania do serwera: obie współrzędne węzła i cała tablica odjazdów
@@ -9538,11 +9307,6 @@ function applyDotOpts() {
     restyle(sel.start, sel.end);
     if (lastFlow) drawFlow(lastFlow, false);
     if (selectedJourney !== null) drawJourney(selectedJourney, true);
-    if (!setting('tip-panel')) hideSidePanel();
-    if (!setting('tip-cursor') && flowTooltip) {
-        map.removeLayer(flowTooltip);
-        flowTooltip = null;
-    }
 }
 
 // --- lista ustawień: wyszukiwarka i nagłówki z etykiet -----------------------

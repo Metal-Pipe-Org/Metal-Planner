@@ -576,6 +576,7 @@
     </p>
 
     <button id="about-report" type="button" class="button primary">Wyślij feedback</button>
+    <code id="sw-version" hidden>—</code>
 
     <form id="feedback-form" class="feedback-form" hidden>
         <label for="feedback-text" class="feedback-label">Opisz problem albo uwagę</label>
@@ -749,8 +750,7 @@
       i id wpisu w rejestrze. Zapamiętywanie, kopie pod nagłówkami i statystyki
       dostaje każde takie ustawienie samo (blok „USTAWIENIA" w app.js).
       Aplikacja czyta wartość przez setting(id); jeśli zmiana ma coś zrobić od
-      razu, wpis dopisuje się w SETTING_EFFECTS. `data-tuning` oznacza
-      strojenie, które chowa stała w app.js (LOOK_TUNING).
+      razu, wpis dopisuje się w SETTING_EFFECTS.
     #}
     <input type="search" id="settings-search" class="settings-search"
            placeholder="Szukaj ustawienia" aria-label="Szukaj ustawienia" autocomplete="off">
@@ -767,9 +767,6 @@
     {%- endmacro %}
     <div id="settings-list">
 
-    <label class="dev-check{{ dev('time-show-headline') }} set-row" {{ attrs('time-show-headline') }}>
-            <input type="checkbox" id="time-show-headline" checked> {{ name('time-show-headline') }} {{ info('time-show-headline') }}
-        </label>
     {# Przycisk na mapie i wygląd na telefonie przyjdą osobno; na razie tylko tutaj. #}
     <label class="dev-check{{ dev('scheme-on') }} set-row" {{ attrs('scheme-on') }}>
             <input type="checkbox" id="scheme-on"> {{ name('scheme-on') }} {{ info('scheme-on') }}
@@ -849,75 +846,22 @@
             <input type="checkbox" id="via-open"> {{ name('via-open') }} {{ info('via-open') }}
         </label>
 
-    <div class="field{{ dev('car-count') }} set-row" {{ attrs('car-count') }}>
-        <label for="car-count">
-            {{ name('car-count') }} <output id="car-count-value">3</output> {{ info('car-count') }}
-        </label>
-        <input type="range" id="car-count" min="1" max="30" step="1" value="3">
-    </div>
-    <div class="field{{ dev('bike-count') }} set-row" {{ attrs('bike-count') }}>
-        <label for="bike-count">
-            {{ name('bike-count') }} <output id="bike-count-value">3</output> {{ info('bike-count') }}
-        </label>
-        <input type="range" id="bike-count" min="1" max="30" step="1" value="3">
-    </div>
-
-    <label class="dev-check{{ dev('time-hover') }} set-row" {{ attrs('time-hover') }}>
-            <input type="checkbox" id="time-hover" checked> {{ name('time-hover') }} {{ info('time-hover') }}
-        </label>
-    <label class="dev-check{{ dev('time-ends') }} set-row" {{ attrs('time-ends') }}>
-            <input type="checkbox" id="time-ends"> {{ name('time-ends') }} {{ info('time-ends') }}
-        </label>
-    <label class="dev-check{{ dev('time-chips') }} set-row" {{ attrs('time-chips') }}>
-            <input type="checkbox" id="time-chips"> {{ name('time-chips') }} {{ info('time-chips') }}
-        </label>
-    <label class="dev-check{{ dev('time-ride') }} set-row" {{ attrs('time-ride') }}>
-            <input type="checkbox" id="time-ride"> {{ name('time-ride') }} {{ info('time-ride') }}
-        </label>
 
 {#
       Przystanki i rozkład spod kropki - nic tu nie rusza serwera (wszystko
       jest już w odpowiedziach, przełącznik tylko przemalowuje).
     #}
-    <label class="dev-check{{ dev('dot-center') }} set-row" {{ attrs('dot-center') }}>
-            <input type="checkbox" id="dot-center" checked> {{ name('dot-center') }} {{ info('dot-center') }}
-        </label>
-    <div class="field compact{{ dev('dot-rows') }} set-row" {{ attrs('dot-rows') }}>
-            <label for="dot-rows">
-                {{ name('dot-rows') }} <output id="dot-rows-value">20</output> {{ info('dot-rows') }}
-        </label>
-            <input type="range" id="dot-rows" min="1" max="20" step="1" value="20">
-        </div>
     <div class="field compact{{ dev('names-zoom') }} set-row" {{ attrs('names-zoom') }}>
             <label for="names-zoom">
                 {{ name('names-zoom') }} <output id="names-zoom-value">17</output> {{ info('names-zoom') }}
             </label>
             <input type="range" id="names-zoom" min="14" max="19" step="1" value="17">
         </div>
-    <label class="dev-check{{ dev('tip-cursor') }} set-row" {{ attrs('tip-cursor') }}>
-            <input type="checkbox" id="tip-cursor" checked> {{ name('tip-cursor') }} {{ info('tip-cursor') }}
-        </label>
-    <label class="dev-check{{ dev('tip-panel') }} set-row" {{ attrs('tip-panel') }}>
-            <input type="checkbox" id="tip-panel" checked> {{ name('tip-panel') }} {{ info('tip-panel') }}
-        </label>
 
-    <label class="dev-check{{ dev('bike-rides') }} set-row" {{ attrs('bike-rides') }}>
-            <input type="checkbox" id="bike-rides"> {{ name('bike-rides') }} {{ info('bike-rides') }}
-        </label>
-    <label class="dev-check{{ dev('car-times') }} set-row" {{ attrs('car-times') }}>
-            <input type="checkbox" id="car-times"> {{ name('car-times') }} {{ info('car-times') }}
-        </label>
     <label class="dev-check{{ dev('zone-button') }} set-row" {{ attrs('zone-button') }}>
             <input type="checkbox" id="zone-button"> {{ name('zone-button') }} {{ info('zone-button') }}
         </label>
 
-{#
-      Podgląd do oceniania reguł wyboru - nic tu nie rusza serwera, dane
-      przychodzą zawsze, przełącznik tylko je pokazuje.
-    #}
-    <label class="dev-check{{ dev('debug-why') }} set-row" {{ attrs('debug-why') }}>
-            <input type="checkbox" id="debug-why"> {{ name('debug-why') }} {{ info('debug-why') }}
-        </label>
     <label class="dev-check{{ dev('vehicles-direction') }} set-row" {{ attrs('vehicles-direction') }}>
             <input type="checkbox" id="vehicles-direction"> {{ name('vehicles-direction') }} {{ info('vehicles-direction') }}
         </label>
@@ -941,60 +885,6 @@
             <option value="none">Nie ruszaj</option>
         </select> {{ info('map-after-search') }}
         </label>
-
-{#
-      TYMCZASOWE (2026-08-15) — suwaki wyglądu mapy.
-      Suwaki są WIDOCZNE (LOOK_TUNING = true w app.js) — strojenie trwa.
-      Atrybut `hidden` niżej to tylko stan startowy: app.js zdejmuje go albo
-      zostawia, zależnie od tego przełącznika. Domyślne wartości
-      suwaków (to, co zostaje, gdy są schowane) to `value` poniżej.
-      Nie rusza serwera — działa natychmiast, bez ponownego zapytania.
-    #}
-    <div class="field compact{{ dev('dot-size') }} set-row" {{ attrs('dot-size') }} data-tuning="look" hidden>
-            <label for="dot-size">
-                {{ name('dot-size') }} <output id="dot-size-value">8</output> px {{ info('dot-size') }}
-        </label>
-            <input type="range" id="dot-size" min="3" max="14" step="0.5" value="8">
-        </div>
-    {# Każda linia jest pełna, więc suwaków „najbledsza/najjaśniejsza
-           linia" i otoczki od jasności tu nie ma - nic by nie zmieniały. #}
-    <div class="field compact{{ dev('look-weight') }} set-row" {{ attrs('look-weight') }} data-tuning="look" hidden>
-            <label for="look-weight">
-                {{ name('look-weight') }} <output id="look-weight-value">3</output> px {{ info('look-weight') }}
-        </label>
-            <input type="range" id="look-weight" min="2" max="12" step="0.5" value="3">
-        </div>
-    <div class="field compact{{ dev('look-dim') }} set-row" {{ attrs('look-dim') }} data-tuning="look" hidden>
-            <label for="look-dim">
-                {{ name('look-dim') }} <output id="look-dim-value">0.22</output> {{ info('look-dim') }}
-        </label>
-            <input type="range" id="look-dim" min="0.05" max="1" step="0.01" value="0.22">
-        </div>
-    <div class="field compact{{ dev('look-label-step') }} set-row" {{ attrs('look-label-step') }} data-tuning="look" hidden>
-            <label for="look-label-step">
-                {{ name('look-label-step') }} <output id="look-label-step-value">200</output> px {{ info('look-label-step') }}
-        </label>
-            <input type="range" id="look-label-step" min="120" max="700" step="20" value="200">
-        </div>
-    <div class="field compact{{ dev('look-label-size') }} set-row" {{ attrs('look-label-size') }} data-tuning="look" hidden>
-            <label for="look-label-size">
-                {{ name('look-label-size') }} <output id="look-label-size-value">0.8</output>× {{ info('look-label-size') }}
-        </label>
-            <input type="range" id="look-label-size" min="0.7" max="1.6" step="0.05" value="0.8">
-        </div>
-    <div class="field compact{{ dev('look-label-op') }} set-row" {{ attrs('look-label-op') }} data-tuning="look" hidden>
-            <label for="look-label-op">
-                {{ name('look-label-op') }} <output id="look-label-op-value">1</output>× {{ info('look-label-op') }}
-        </label>
-            <input type="range" id="look-label-op" min="0.3" max="1" step="0.05" value="1">
-        </div>
-    <div class="field{{ dev('look-dump') }} set-row" {{ attrs('look-dump') }} data-tuning="look" hidden>
-        <div class="set-title">{{ name('look-dump') }} {{ info('look-dump') }}</div>
-        <p class="field-hint" id="look-dump">
-            Ustaw jak chcesz i podaj mi te liczby — wpiszę je jako domyślne
-            i skasuję te suwaki.
-        </p>
-    </div>
 
     <label class="dev-check{{ dev('sound-level') }} set-row" {{ attrs('sound-level') }}>
         {{ name('sound-level') }}
@@ -1070,16 +960,6 @@
         <input type="checkbox" id="pushward-link"> {{ name('pushward-link') }} {{ info('pushward-link', '?') }}
     </label>
 
-    <div class="field{{ dev('sw-check') }} set-row" {{ attrs('sw-check') }} id="sw-field">
-        <div class="set-title">{{ name('sw-check') }} {{ info('sw-check') }}</div>
-        <div class="sw-row">
-            <code id="sw-version">—</code>
-            <button id="sw-check" class="button" title="Wymuś sprawdzenie aktualizacji">
-                Sprawdź
-            </button>
-        </div>
-        <p class="field-hint" id="sw-status" role="status"></p>
-    </div>
 
     <div class="field{{ dev('transfer-gain') }} set-row" {{ attrs('transfer-gain') }}>
         <label for="transfer-gain">
@@ -1096,13 +976,6 @@
         <input type="range" id="onboard-slack" min="0" max="15" step="1" value="3">
     </div>
 
-    <label class="dev-check{{ dev('walking') }} set-row" {{ attrs('walking') }}>
-        <input type="checkbox" id="walking" checked> {{ name('walking') }} {{ info('walking') }}
-        </label>
-
-    <label class="dev-check{{ dev('headline-map-range') }} set-row" {{ attrs('headline-map-range') }}>
-        <input type="checkbox" id="headline-map-range"> {{ name('headline-map-range') }} {{ info('headline-map-range') }}
-        </label>
 
     {# Przy przejściach i rowerze cała aplikacja pisze odległość; czas tylko na życzenie. #}
     <label class="dev-check{{ dev('walk-time') }} set-row" {{ attrs('walk-time') }}>

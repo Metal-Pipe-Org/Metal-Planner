@@ -24,7 +24,7 @@ Wojszyce, wtorek 1.12, 15:37; przepis na odświeżenie w opisie
 | **4** | `test_dead_end_branch_never_appears`, `test_two_tails_propping_each_other_up_are_both_cut_back`, `test_course_passing_the_origin_after_a_loop_is_anchored_at_the_origin` | — |
 | **6** | `test_shape_slice_uses_real_street_geometry_when_available`, `test_shape_slice_falls_back_to_stop_polyline_without_a_shape` | — |
 | **7** | `test_lines_sharing_a_corridor_each_carry_the_whole_corridor`, `test_every_number_in_a_group_is_drawn_along_the_whole_piece`, `test_solo_line_never_gets_a_corridor_list` | `test_the_map_labels_its_corridors_at_all`, `test_number_groups_never_overlap`, `test_hovering_a_number_names_exactly_that_line`, `test_every_group_stands_on_a_drawn_corridor` |
-| **10** | — | `test_time_at_a_stop_comes_straight_from_the_schedule`, `test_stop_anchors_run_along_the_line_in_order`, `test_time_never_goes_backwards_along_a_piece`, `test_the_time_dot_sits_on_the_line`, `test_the_same_spot_always_reports_the_same_time`, `test_a_piece_without_a_read_arrival_never_wins`, `test_the_headline_says_when_to_leave` |
+| **10** | — | `test_time_at_a_stop_comes_straight_from_the_schedule`, `test_stop_anchors_run_along_the_line_in_order`, `test_time_never_goes_backwards_along_a_piece`, `test_the_same_spot_always_reports_the_same_time`, `test_a_piece_without_a_read_arrival_never_wins`, `test_the_headline_says_when_to_leave` |
 | **11** | `test_a_node_says_which_of_three_things_happens_with_each_line` (sedno), `test_only_boardable_lines_carry_a_deadline_and_only_arrivals_a_time`, `test_the_node_hour_is_the_earliest_you_can_be_here`, `test_a_place_where_you_only_get_off_is_still_not_a_transfer`, `test_a_line_passing_through_the_middle_of_a_piece_is_still_listed`, `test_a_stop_you_change_at_gets_a_dot_even_if_nothing_starts_there`, `test_a_seam_between_two_pieces_is_not_a_transfer`; tablica: `tests/test_tablica_odjazdow.py` | `test_each_row_says_what_happens_here_with_that_line`, `test_lines_that_only_bring_you_here_get_their_own_row`, `test_an_arrival_never_masquerades_as_a_departure`, `test_the_board_lists_departure_times_per_line`, `test_a_full_board_row_keeps_the_times_you_can_still_catch`, `test_the_bubble_lists_only_what_the_map_offers_here` |
 | **12** | `tests/test_jedna_siec.py`, `tests/test_dowolna_stacja.py`, `tests/test_nazewnictwo.py` | — |
 | **13** | `test_the_departure_is_the_vehicle_not_the_question`, `test_a_journey_that_starts_with_a_walk_still_reports_its_departure`, `test_nothing_today_is_answered_with_tomorrow`, `test_the_wait_does_not_move_the_map_threshold`, `test_a_relation_with_no_service_at_all_still_says_so`, `test_the_headline_departure_is_the_latest_one` | `test_a_route_that_starts_much_later_says_so` |
@@ -36,7 +36,7 @@ Start z pokładu pojazdu na mapie (poza kontraktem): `tests/test_w_pojezdzie.py`
 sedno — `test_przesiadka_na_starcie_z_pokladu_wymaga_zapasu`,
 `test_mapa_z_pokladu_liczy_pojazd_w_ktorym_sie_siedzi`.
 
-Skala krycia linii na froncie (dawny punkt 8, dziś suwaki „Wyglądu mapy”):
+Skala krycia linii na froncie (dawny punkt 8, dziś stałe `look` w `app.js`):
 `test_brightness_scale_never_reaches_invisibility`,
 `test_nothing_actually_drawn_is_invisible`.
 
