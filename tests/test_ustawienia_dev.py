@@ -24,9 +24,9 @@ DEV_ROWS = {"car-count", "bike-count", "time-hover", "time-ends",
             "vehicles-direction", "vehicles-stats", "server-logs"}
 USER_ROWS = {"time-show-headline", "tt-past", "car-vans", "cars-horizon", "walk-pace",
              "bike-kmh", "bike-overhead", "car-kmh", "car-overhead",
-             "bikes-merged", "no-pull-refresh", "start-mode-switch",
-             "routes-on", "via-open", "sound-level", "line-colors", "scheme-on",
-             "map-after-search"}
+             "bikes-merged", "hide-trains", "hide-swap", "no-pull-refresh",
+             "start-mode-switch", "routes-on", "via-open", "sound-level",
+             "line-colors", "scheme-on", "map-after-search"}
 
 
 def _index(dev_mode):

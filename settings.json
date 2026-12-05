@@ -63,12 +63,23 @@
       "id": "bikes-merged",
       "name": "Jeden przycisk rowerów",
       "description": "Zamiast osobnych 🚲 i ⚡ jeden 🚲 włącza i gasi rowery zwykłe i elektryczne naraz.",
-      "tags": ["Rower"]
+      "tags": ["Rower", "Wygląd"]
+    },
+    {
+      "id": "hide-trains",
+      "name": "Ukryj pociągi",
+      "description": "Chowa 🚆 z paska warstw i wyłącza pociągi w wyszukiwaniu oraz na mapie. Wyłączenie przywraca 🚆 w poprzednim stanie.",
+      "tags": ["Funkcje"]
+    },
+    {
+      "id": "hide-swap",
+      "name": "Ukryj przycisk zamiany ⇅",
+      "tags": ["Wygląd"]
     },
     {
       "id": "no-pull-refresh",
       "name": "Wyłącz odświeżanie przeciągnięciem w dół",
-      "tags": []
+      "tags": ["Wygląd"]
     },
     {
       "id": "start-mode-switch",
@@ -84,7 +95,7 @@
       "id": "via-open",
       "name": "Zawsze pokazuj przystanki po drodze",
       "description": "Przystanki między wsiadaniem a wysiadaniem są w szczegółach trasy od razu rozwinięte, zamiast zwinięte za przyciskiem.",
-      "tags": ["Propozycje tras", "Przystanki"]
+      "tags": ["Propozycje tras", "Przystanki", "Wygląd"]
     },
     {
       "id": "car-count",
@@ -151,7 +162,7 @@
       "id": "names-zoom",
       "name": "Nazwy przystanków od przybliżenia",
       "description": "Przy narysowanej trasie podpisuje tylko przystanki jej linii, bez trasy - wszystkie w kadrze. 19 to najbliżej, jak się da.",
-      "tags": ["Przystanki", "Mapa"],
+      "tags": ["Przystanki", "Mapa", "Wygląd"],
       "dev": true
     },
     {
@@ -188,7 +199,7 @@
       "id": "zone-button",
       "name": "Przycisk strefy oddawania Traficara",
       "description": "Dokłada do warstw 🅿, który trzyma strefę na mapie cały czas. Bez niego strefa pokazuje się po najechaniu na auto.",
-      "tags": ["Traficar"],
+      "tags": ["Traficar", "Wygląd"],
       "dev": true
     },
     {
@@ -215,13 +226,13 @@
     {
       "id": "line-colors",
       "name": "Kolory linii",
-      "tags": ["Mapa"]
+      "tags": ["Mapa", "Wygląd"]
     },
     {
       "id": "map-after-search",
       "name": "Mapa po wyszukaniu",
       "description": "Jak mapa ustawia się, gdy narysuje nowe wyszukiwanie.",
-      "tags": ["Mapa"]
+      "tags": ["Mapa", "Wygląd"]
     },
     {
       "id": "dot-size",
@@ -348,7 +359,7 @@
       "id": "walk-time",
       "name": "Czas zamiast odległości",
       "description": "Przy przejściach pieszo i przejazdach rowerem: na schemacie, na mapie i w dymkach. Czas jest policzony z odległości.",
-      "tags": ["Mapa", "Schemat", "Chodzenie", "Rower", "Czas", "Traficar"],
+      "tags": ["Mapa", "Schemat", "Chodzenie", "Rower", "Czas", "Traficar", "Wygląd"],
       "dev": true
     },
     {
