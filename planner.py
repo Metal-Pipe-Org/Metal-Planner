@@ -3875,7 +3875,7 @@ def _finalize_segments(day, kept, ranges, geo_db, earliest=None,
     corridors = _corridor_lines(pieces, hop_members)
 
     seg_list = []
-    for (label, stops_seq), (shape_id, times, reach, reach_ok, _headsign) in pieces.items():
+    for (label, stops_seq), (shape_id, times, reach, reach_ok, headsign) in pieces.items():
         coords = [day.stop_coords[s] for s in stops_seq]
         path = gtfs.shape_slice(shape_id, coords, geo_db)
         num, mode = _line_parts(label)
@@ -3887,6 +3887,8 @@ def _finalize_segments(day, kept, ranges, geo_db, earliest=None,
             # liczy z niej krycie (patrz lookOpacity w app.js).
             "w": 1.0,
         }
+        if headsign:
+            item["headsign"] = headsign
         # Godziny - z rozkładu, nie z geometrii (patrz _piece_times):
         #   stops_t - [lat, lon, sekunda] dla każdego przystanku kawałka;
         #             front interpoluje z tego godzinę w punkcie pod kursorem

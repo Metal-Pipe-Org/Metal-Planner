@@ -199,8 +199,9 @@ async function postJson(url, payload) {
 
 // Formularz zgłaszania uwag bez konta na GitHubie (zgłoszenie #513):
 // zbiera podstawowe dane techniczne i wysyła je na /api/feedback.
-// Podpinane z bloku ustawień (SETTINGS żyje wewnątrz `if (startInput)`).
+// Podpinane z bloku ustawień i wyszukiwarki (żyją wewnątrz `if (startInput)`).
 let collectChangedSettings = () => ({});
+let collectSearchFeedback = () => ({});
 
 function syncFeedbackSubmit() {
     feedbackSubmit.disabled = !feedbackText.value.trim();
@@ -244,7 +245,10 @@ feedbackForm.addEventListener('submit', async e => {
         screen: `${window.innerWidth}×${window.innerHeight}`,
         changed_settings: collectChangedSettings(),
     };
-    if (feedbackIncludeSearch.checked) payload.url = location.href;
+    if (feedbackIncludeSearch.checked) {
+        payload.url = location.href;
+        Object.assign(payload, collectSearchFeedback());
+    }
 
     try {
         const created = await postJson('/api/feedback', payload);
@@ -7699,6 +7703,336 @@ function syncAddress() {
     const query = params ? readableQuery(params) : '';
     history.replaceState(null, '', query ? '?' + query : location.pathname);
 }
+
+/** Odcinek propozycji w zwięzłej formie do zgłoszenia (#581): bez geometrii
+    i przystanków po drodze, ale z linią, przystankami, godzinami i opóźnieniem. */
+function serializeLegForFeedback(leg, maskPlace = x => x || '') {
+    if (leg.kind === 'walk') {
+        const out = {
+            kind: 'walk',
+            from: maskPlace(leg.from),
+            to: maskPlace(leg.to),
+            minutes: leg.minutes,
+        };
+        if (leg.note) out.note = maskPlace(leg.note);
+        if (leg.to_car) out.to_car = true;
+        if (leg.metres) out.metres = leg.metres;
+        return out;
+    }
+    if (leg.kind === 'bike') {
+        return {
+            kind: 'bike',
+            from: maskPlace(leg.from),
+            to: maskPlace(leg.to),
+            from_time: leg.from_time || '',
+            to_time: leg.to_time || '',
+            minutes: leg.minutes,
+        };
+    }
+    if (leg.kind === 'drive') {
+        return {
+            kind: 'drive',
+            model: leg.model || '',
+            from: maskPlace(leg.from),
+            to: maskPlace(leg.to),
+            from_time: leg.from_time || '',
+            to_time: leg.to_time || '',
+            minutes: leg.minutes,
+        };
+    }
+    const late = trainDelays[leg.trip] || {};
+    const depDelay = (late[leg.from] || {}).dep;
+    const arrDelay = (late[leg.to] || {}).arr;
+    const out = {
+        kind: 'ride',
+        mode: leg.mode || '',
+        line: leg.num || leg.line || '',
+        headsign: leg.headsign || '',
+        from: maskPlace(leg.from),
+        to: maskPlace(leg.to),
+        from_time: leg.from_time || '',
+        to_time: leg.to_time || '',
+        minutes: leg.minutes,
+    };
+    if (leg.onboard) out.onboard = true;
+    if (typeof depDelay === 'number') out.dep_delay = depDelay;
+    if (typeof arrDelay === 'number') out.arr_delay = arrDelay;
+    return out;
+}
+
+/** Pasek „Najszybciej…" w zwięzłej formie do zgłoszenia (#581) - działa także
+    przy wyłączonej liście propozycji tras. */
+function serializeHeadlineForFeedback(flow) {
+    if (!flow || typeof flow.best_sec !== 'number') return null;
+    const rawLegs = (flow.fastest && Array.isArray(flow.fastest.legs)) ? flow.fastest.legs : [];
+    const legs = [];
+    rawLegs.forEach((leg, i) => {
+        if (leg.kind === 'walk') {
+            if (i === 0 || i === rawLegs.length - 1) {
+                legs.push({kind: 'walk', minutes: leg.minutes});
+            }
+            return;
+        }
+        legs.push({kind: leg.kind || '', num: leg.num || leg.line || ''});
+    });
+    const out = {
+        starts: flow.starts || '',
+        best_arrival: flow.best_arrival || '',
+        best_sec: flow.best_sec,
+        departure: flow.departure || '',
+        legs,
+    };
+    if (typeof flow.ride_sec === 'number') out.ride_sec = flow.ride_sec;
+    if (flow.arrive_by) out.arrive_by = flow.arrive_by;
+    if (typeof flow.day_offset === 'number' && flow.day_offset !== 0) out.day_offset = flow.day_offset;
+    if (flow.map_from) out.map_from = flow.map_from;
+    if (flow.deadline) out.deadline = flow.deadline;
+    return out;
+}
+
+/** Zawartość pokazanej mapy bez geometrii (`path`) i bez współrzędnych (#581):
+    linie z odcinkami, kierunkiem i godzinami, węzły przesiadkowe, przejścia
+    piesze, rowery oraz auta. */
+function serializeMapForFeedback(flow, maskPlace = x => x || '', gpsStart = false) {
+    if (!flow) return null;
+    const rawSegments = Array.isArray(flow.segments) ? flow.segments : [];
+    const rawNodes = Array.isArray(flow.nodes) ? flow.nodes : [];
+    const rawBikes = bikesOn && Array.isArray(flow.bike_places) ? flow.bike_places : [];
+    const rawCars = carsOn && Array.isArray(flow.cars) ? flow.cars : [];
+    const scheme = flow.scheme && typeof flow.scheme === 'object' ? flow.scheme : null;
+
+    if (!rawSegments.length && !rawNodes.length && !rawBikes.length && !rawCars.length && !scheme) {
+        return null;
+    }
+
+    const segments = rawSegments.map(s => {
+        const stopsN = Array.isArray(s.stops_n) ? s.stops_n : [];
+        const stopsT = Array.isArray(s.stops_t) ? s.stops_t : [];
+        const from = stopsN.length ? maskPlace(stopsN[0]) : '';
+        const to = stopsN.length > 1 ? maskPlace(stopsN[stopsN.length - 1]) : '';
+        const fromSec = stopsT.length && Array.isArray(stopsT[0]) ? stopsT[0][2] : null;
+        const toSec = stopsT.length > 1 && Array.isArray(stopsT[stopsT.length - 1])
+            ? stopsT[stopsT.length - 1][2] : null;
+        const item = {
+            kind: s.kind || '',
+            num: s.num || '',
+            headsign: s.headsign || '',
+            from,
+            to,
+        };
+        if (typeof fromSec === 'number') item.from_time = fmtClock(fromSec);
+        if (typeof toSec === 'number') item.to_time = fmtClock(toSec);
+        if (typeof s.arrive === 'number') item.arrive = fmtClock(s.arrive);
+        return item;
+    });
+
+    const nodes = rawNodes.map(n => ({
+        name: maskPlace(n.name || n.place || ''),
+        role: n.start ? 'start' : n.end ? 'end' : 'transfer',
+        at: typeof n.sec === 'number' ? fmtClock(n.sec) : '',
+        board: (n.lines || [])
+            .filter(l => l.flow === 'start' || l.flow === 'through')
+            .map(l => ({
+                kind: l.kind || '',
+                num: l.num || '',
+                headsign: l.headsign || '',
+                depart_by: typeof l.depart_by === 'number' ? fmtClock(l.depart_by) : '',
+            })),
+        arrive: (n.lines || [])
+            .filter(l => l.flow === 'end')
+            .map(l => ({
+                kind: l.kind || '',
+                num: l.num || '',
+                headsign: l.headsign || '',
+                at: typeof l.arrive === 'number' ? fmtClock(l.arrive) : '',
+            })),
+    }));
+
+    const schemeNodeName = new Map();
+    if (scheme && Array.isArray(scheme.nodes)) {
+        for (const sn of scheme.nodes) {
+            const rawLabel = sn.role === 'start'
+                ? (gpsStart ? 'start (◎)' : (sn.place || flow.start || 'Start'))
+                : sn.role === 'end' ? (sn.place || flow.end || 'Cel')
+                : (sn.place || '');
+            schemeNodeName.set(sn.id, maskPlace(rawLabel));
+        }
+    }
+
+    const walks = [];
+    const seenWalk = new Set();
+    const pushWalk = (from, to, minutes, metres) => {
+        if (!from || !to || from === to) return;
+        const key = `${from}→${to}`;
+        if (seenWalk.has(key)) return;
+        seenWalk.add(key);
+        const w = {from, to};
+        if (typeof minutes === 'number') w.minutes = minutes;
+        if (typeof metres === 'number') w.metres = metres;
+        walks.push(w);
+    };
+    if (scheme) {
+        for (const p of (scheme.pairs || [])) {
+            if (p.why === 'bike') continue;
+            pushWalk(schemeNodeName.get(p.from), schemeNodeName.get(p.to), p.min, p.m);
+        }
+        for (const w of (scheme.walks || [])) {
+            pushWalk(schemeNodeName.get(w.from), schemeNodeName.get(w.to));
+        }
+    }
+
+    const bikes = rawBikes.map(p => ({
+        name: maskPlace(p.name || ''),
+        from: p.from && p.from !== p.name ? maskPlace(p.from) : '',
+        at: typeof p.at === 'number' ? fmtClock(p.at) : '',
+        bikes: typeof p.bikes === 'number' ? p.bikes : null,
+        electric: typeof p.electric === 'number' ? p.electric : null,
+        rides: (p.rides || []).map(r => ({
+            to: maskPlace(r.name || ''),
+            minutes: typeof r.sec === 'number' ? Math.round(r.sec / 60) : null,
+            at: typeof r.at === 'number' ? fmtClock(r.at) : '',
+        })),
+    }));
+
+    const cars = rawCars.map(c => ({
+        model: c.model || '',
+        plate: c.plate || '',
+        from: maskPlace(c.from || ''),
+        at: typeof c.at === 'number' ? fmtClock(c.at) : '',
+        arrival: typeof c.arrival === 'number' ? fmtClock(c.arrival) : '',
+        drive_min: typeof c.drive_sec === 'number' ? Math.round(c.drive_sec / 60) : null,
+        to_dest_m: typeof c.to_dest_m === 'number' ? Math.round(c.to_dest_m) : null,
+    }));
+
+    const out = {};
+    if (segments.length) out.segments = segments;
+    if (nodes.length) out.nodes = nodes;
+    if (walks.length) out.walks = walks;
+    if (bikes.length) out.bikes = bikes;
+    if (cars.length) {
+        out.cars = cars;
+        if (flow.cars_dest_in_zone === false) out.cars_dest_in_zone = false;
+    }
+
+    return Object.keys(out).length ? out : null;
+}
+
+/** Pełny stan wyszukiwania dla formularza uwag (#581) - osobno od linku, który
+    celowo pomija m.in. „teraz", filtry, tryb z pokładu i pozycję z ◎. */
+collectSearchFeedback = () => {
+    const routesEnabled = !$('routes-on') || $('routes-on').checked;
+    const gpsStart = hereIsStart();
+    const startRawName = gpsStart && lastFlow && typeof lastFlow.start === 'string'
+        ? lastFlow.start : '';
+    // Przy starcie z ◎ zgłoszenie nie może zdradzać dokładniejszych współrzędnych
+    // niż zaokrąglone „Skąd" (np. „Wybrany punkt (51.0720, 17.0921)" z 4 miejscami).
+    // Maskujemy dokładnie etykietę startu z odpowiedzi, bo cel kliknięty na mapie
+    // ma ten sam wzorzec „Wybrany punkt (…)" i musi zostać sobą.
+    const maskPlace = text => {
+        if (typeof text !== 'string' || !text) return '';
+        if (!startRawName) return text;
+        return text.split(startRawName).join('start (◎)');
+    };
+
+    const search = {
+        time: $('time').value,
+        date: $('date').value,
+        time_mode: timeChosen ? 'manual' : 'now',
+        arrive_by: Boolean(arriveBy && !onboardOn),
+        filters: {
+            bike_regular: Boolean(bikeRegularOn),
+            bike_electric: Boolean(bikeElectricOn),
+            traficar: Boolean(carsOn),
+            car_vans: Boolean($('car-vans') && $('car-vans').checked),
+            trains: Boolean(trainsOn),
+            routes: Boolean(routesEnabled),
+            walking: Boolean(!$('walking') || $('walking').checked),
+            arrive_by: Boolean(arriveBy && !onboardOn),
+        },
+    };
+
+    if (onboardOn) {
+        const num = obLineInput ? obLineInput.value.trim() : '';
+        const dir = obDirection();
+        const stopOpt = obStopSelect && obStopSelect.selectedIndex >= 0
+            ? obStopSelect.options[obStopSelect.selectedIndex] : null;
+        const stopName = obStopSelect && obStopSelect.value && stopOpt ? stopOpt.text : '';
+        search.onboard = {
+            line: num,
+            mode: num ? obLineMode(num) : '',
+            headsign: dir ? dir.headsign : '',
+            stop_name: stopName,
+            slack_min: $('onboard-slack') ? Number($('onboard-slack').value) : null,
+            matched_at: (lastFlow && lastFlow.onboard && lastFlow.onboard.at) || '',
+        };
+    } else if (gpsStart) {
+        // Pozycję z ◎ zaokrąglamy do 3 miejsc (~110 × 70 m we Wrocławiu) już przed wysłaniem.
+        search.from = {
+            gps: true,
+            lat: Number(sel.start.lat.toFixed(3)),
+            lon: Number(sel.start.lon.toFixed(3)),
+        };
+    } else if (isPoint(sel.start)) {
+        search.from = {
+            lat: Number(sel.start.lat.toFixed(5)),
+            lon: Number(sel.start.lon.toFixed(5)),
+        };
+    } else if (startInput.value.trim()) {
+        search.from = startInput.value.trim();
+    }
+
+    if (isPoint(sel.end)) {
+        search.to = {
+            lat: Number(sel.end.lat.toFixed(5)),
+            lon: Number(sel.end.lon.toFixed(5)),
+        };
+    } else if (endInput.value.trim()) {
+        search.to = endInput.value.trim();
+    }
+
+    if (inTimetable()) {
+        search.view = {
+            screen: 'timetable',
+            timetable: window.timetableMode ? window.timetableMode.snapshot() : null,
+        };
+    } else if (selectedJourney !== null && journeys[selectedJourney]) {
+        const j = journeys[selectedJourney];
+        search.view = {
+            screen: 'journey_detail',
+            journey_index: selectedJourney + 1,
+            journey_summary: `${j.departure} – ${j.arrival} (${j.traficar ? 'ok. ' : ''}${j.duration_min} min)`,
+        };
+    } else {
+        search.view = {screen: 'search'};
+    }
+
+    const activeFlow = lastFlow || headlineFlow;
+    const headline = serializeHeadlineForFeedback(activeFlow);
+    const mapData = serializeMapForFeedback(lastFlow, maskPlace, gpsStart);
+    if (headline) {
+        search.headline = headline;
+    } else if (!mapData && !journeys.length) {
+        const noticeEl = resultsBox && resultsBox.querySelector('.notice.error p, .notice p');
+        if (noticeEl && noticeEl.textContent.trim()) {
+            search.no_result = noticeEl.textContent.trim();
+        }
+    }
+
+    const result = {search};
+    if (mapData) result.map = mapData;
+    if (routesEnabled && journeys.length) {
+        result.journeys = journeys.map((j, i) => ({
+            departure: j.departure || '',
+            arrival: j.arrival || '',
+            duration_min: j.duration_min,
+            transfers: j.transfers,
+            traficar: Boolean(j.traficar),
+            selected: i === selectedJourney,
+            legs: (j.legs || []).map(leg => serializeLegForFeedback(leg, maskPlace)),
+        }));
+    }
+    return result;
+};
 
 const SHARE_DONE_MS = 1500;
 let shareDoneTimer = null;
