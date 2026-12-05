@@ -8144,6 +8144,16 @@ function whenDayLabel(day) {
 const momentPassed = moment => moment.getTime() + 60000 <= Date.now();
 const whenPassed = () => timeChosen && momentPassed(whenMoment());
 
+// Gdy dzień zostaje na „dziś", godzina wcześniejsza niż teraz znaczy jutro (#538).
+function tomorrowIfPassed(moment) {
+    const now = new Date();
+    if (isoDay(moment) === isoDay(now) && momentPassed(moment)) {
+        return new Date(moment.getFullYear(), moment.getMonth(), moment.getDate() + 1,
+                        moment.getHours(), moment.getMinutes());
+    }
+    return moment;
+}
+
 function writeWhen(moment) {
     timeInput.value = clockOf(minutesOf(moment));
     $('date').value = isoDay(moment);
@@ -8456,7 +8466,8 @@ function typedClock(whole) {
     if (minutes === null) return false;
     const at = whenMoment();
     if (minutes !== minutesOf(at) || !timeChosen) {
-        pickDesk(new Date(at.getFullYear(), at.getMonth(), at.getDate(), Math.floor(minutes / 60), minutes % 60));
+        pickDesk(tomorrowIfPassed(new Date(at.getFullYear(), at.getMonth(), at.getDate(),
+                                           Math.floor(minutes / 60), minutes % 60)));
         paintDays();
     }
     input.dataset.shown = clockOf(minutes);
@@ -8472,7 +8483,7 @@ function stepClock(input, up) {
     const next = new Date(at);
     if (onHour) next.setHours(at.getHours() + (up ? 1 : -1));
     else next.setMinutes(up ? Math.floor(at.getMinutes() / 5) * 5 + 5 : Math.ceil(at.getMinutes() / 5) * 5 - 5);
-    pickDesk(next);
+    pickDesk(tomorrowIfPassed(next));
     paintDesk();
     if (onHour) input.setSelectionRange(0, 2);
     else input.setSelectionRange(3, 5);
@@ -8577,11 +8588,25 @@ function settleWheels() {
         return wheel.children[wheelIndex(wheel)].dataset.v;
     };
     const [y, m, d] = value('day').split('-').map(Number);
-    const picked = new Date(y, m - 1, d, Number(value('hour')), Number(value('min')));
+    let picked = new Date(y, m - 1, d, Number(value('hour')), Number(value('min')));
     const at = whenMoment();
     const shown = new Date(at.getFullYear(), at.getMonth(), at.getDate(), at.getHours(),
                            Math.min(55, Math.round(at.getMinutes() / 5) * 5));
     if (picked.getTime() === shown.getTime()) return;
+    // Dzień został na „dziś", a godzina albo minuta zeszła przed teraz:
+    // przeskok na jutro (ręczne cofnięcie koła dnia na „dziś" zostaje).
+    if (isoDay(at) === isoDay(new Date())) {
+        const shifted = tomorrowIfPassed(picked);
+        if (shifted !== picked) {
+            const dayWheel = whenSheet.querySelector('[data-wheel="day"]');
+            const nextIndex = [...dayWheel.children].findIndex(item => item.dataset.v === isoDay(shifted));
+            if (nextIndex >= 0) {
+                picked = shifted;
+                scrollWheelTo(dayWheel, nextIndex, 'smooth');
+                markWheels();
+            }
+        }
+    }
     whenTouched = true;
     writeWhen(picked);
     paintPill();

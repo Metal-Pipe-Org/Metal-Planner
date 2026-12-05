@@ -115,7 +115,7 @@ def test_przyjazd_bez_teraz_i_wpisywanie_po_kliknieciu_zakladki(przegladarka, ad
         assert page.evaluate("!!document.activeElement.closest('.when-sheet')")
         page.fill(".when-time", "930")
         page.press(".when-time", "Enter")
-        assert _pastylka(page) == "Przyjazd 09:30, dziś"
+        assert _pastylka(page) == "Przyjazd 09:30, jutro"
     finally:
         context.close()
 
@@ -133,7 +133,7 @@ def test_klik_w_puste_miejsce_nie_gasi_klawiszy(przegladarka, adres):
         page.keyboard.type("0815")
         page.mouse.click(gotowe["x"] - 30, gotowe["y"] + 10)
         page.keyboard.press("Enter")
-        assert _pastylka(page) == "Odjazd 08:15, dziś"
+        assert _pastylka(page) == "Odjazd 08:15, jutro"
     finally:
         context.close()
 
@@ -257,3 +257,147 @@ def test_kalendarz_zaczyna_sie_w_srodku_tygodnia(przegladarka, adres):
         assert komorki[dzis.weekday()] == dzis.isoformat()
     finally:
         context.close()
+
+
+def test_wczesniejsza_godzina_przeskakuje_na_jutro_w_okienku(przegladarka, adres):
+    """#538: w Odjeździe i Przyjeździe, o 23:30 i w dzień, godzina wcześniejsza
+    niż teraz przy dniu zostawionym na „dziś" przeskakuje w kalendarzu i w
+    pastylce na jutro; inny dzień wybrany ręcznie zostaje bez zmian."""
+    jutro = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
+    pojutrze = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
+
+    # 23:30 Odjazd -> 00:20 przeskakuje na jutro od razu po wpisaniu
+    context, page = _otworz(przegladarka, adres, godzina=datetime.time(23, 30))
+    try:
+        page.keyboard.type("0020")
+        assert page.get_attribute(".when-day.on", "data-day") == jutro
+        assert _pastylka(page) == "Odjazd 00:20, jutro"
+        assert page.input_value("#date") == jutro
+    finally:
+        context.close()
+
+    # 22:20 Przyjazd (domyślnie 23:00 dziś) -> 00:20 przeskakuje na jutro
+    context, page = _otworz(przegladarka, adres, godzina=datetime.time(22, 20))
+    try:
+        page.click('[data-mode="arrive"]')
+        assert _pastylka(page) == "Przyjazd 23:00, dziś"
+        page.keyboard.type("0020")
+        assert page.get_attribute(".when-day.on", "data-day") == jutro
+        assert _pastylka(page) == "Przyjazd 00:20, jutro"
+        assert page.input_value("#date") == jutro
+    finally:
+        context.close()
+
+    # Inny dzień wybrany ręcznie zostaje bez zmian po wpisaniu wcześniejszej godziny
+    context, page = _otworz(przegladarka, adres, godzina=datetime.time(12, 0))
+    try:
+        page.click(f'.when-day[data-day="{pojutrze}"]')
+        page.fill(".when-time", "08:15")
+        assert page.get_attribute(".when-day.on", "data-day") == pojutrze
+        assert page.input_value("#date") == pojutrze
+    finally:
+        context.close()
+
+
+def test_wczesniejsza_godzina_przeskakuje_na_jutro_w_kolach_i_zwinietej_linijce(przegladarka, adres):
+    """#538 na telefonie (390×844, koła): o 23:30 wybór 00:20 (Odjazd i Przyjazd)
+    przesuwa koło dnia na „Jutro", pastylka i zwinięta linijka pokazują „jutro",
+    a ręczne cofnięcie koła dnia na „Dziś" zostaje."""
+    import json
+
+    dzis = datetime.date.today().isoformat()
+    jutro = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
+    pojutrze = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
+    wynik_ndjson = "\n".join(json.dumps(etap) for etap in (
+        {"stage": "fastest", "best_arrival": "00:20", "best_sec": 1200,
+         "departure": "00:00", "starts": "00:00", "ride_sec": 1200,
+         "fastest": {"legs": []}},
+        {"stage": "map", "segments": [], "nodes": [], "journeys": [],
+         "map_from": "00:00", "deadline_sec": 1200, "day_offset": 0, "waits_sec": 0},
+        {"stage": "extras", "journeys": [], "cars": [], "bike_places": [],
+         "bike_spots": [], "bike_places_live": False, "cars_beyond": False},
+    )) + "\n"
+
+    # 23:30 Odjazd -> 00:20 w kołach + zwinięta linijka
+    context, page = _otworz(przegladarka, adres, ekran=(390, 844), godzina=datetime.time(23, 30))
+    try:
+        zapytania = []
+        def _flow(route):
+            zapytania.append(route.request.url)
+            route.fulfill(status=200, content_type="application/x-ndjson", body=wynik_ndjson)
+        page.route("**/api/flow*", _flow)
+
+        page.evaluate("""() => {
+            const sheet = document.querySelector('.when-sheet');
+            sheet.querySelector('.when-wheels').dispatchEvent(new Event('pointerdown', {bubbles: true}));
+            sheet.querySelector('[data-wheel="hour"]').scrollTop = 0;
+            sheet.querySelector('[data-wheel="min"]').scrollTop = 4 * 40;
+        }""")
+        page.wait_for_function("document.getElementById('time').value === '00:20'")
+        assert page.input_value("#date") == jutro
+        assert page.inner_text('[data-wheel="day"] .when-item.on').strip() == "Jutro"
+        assert _pastylka(page) == "Odjazd 00:20, jutro"
+        page.click("[data-done]")
+
+        page.fill("#start", "Katedra")
+        page.fill("#end", "Krzyki")
+        page.press("#end", "Enter")
+        page.wait_for_selector(".search-summary", state="visible")
+        assert page.inner_text(".search-summary-time").strip() == "00:20, jutro"
+        assert any(f"date={jutro}" in u and "time=00%3A20" in u for u in zapytania)
+    finally:
+        context.close()
+
+    # 22:20 Przyjazd (domyślnie 23:00 dziś) -> 00:20 w kołach + zwinięta linijka
+    context, page = _otworz(przegladarka, adres, ekran=(390, 844), godzina=datetime.time(22, 20))
+    try:
+        page.route("**/api/flow*", lambda route: route.fulfill(
+            status=200, content_type="application/x-ndjson", body=wynik_ndjson))
+        page.click('[data-mode="arrive"]')
+        page.wait_for_function("document.getElementById('time').value === '23:00'")
+        page.evaluate("""() => {
+            const sheet = document.querySelector('.when-sheet');
+            sheet.querySelector('.when-wheels').dispatchEvent(new Event('pointerdown', {bubbles: true}));
+            sheet.querySelector('[data-wheel="hour"]').scrollTop = 0;
+            sheet.querySelector('[data-wheel="min"]').scrollTop = 4 * 40;
+        }""")
+        page.wait_for_function("document.getElementById('time').value === '00:20'")
+        assert page.input_value("#date") == jutro
+        assert page.inner_text('[data-wheel="day"] .when-item.on').strip() == "Jutro"
+        assert _pastylka(page) == "Przyjazd 00:20, jutro"
+        page.click("[data-done]")
+
+        page.fill("#start", "Katedra")
+        page.fill("#end", "Krzyki")
+        page.press("#end", "Enter")
+        page.wait_for_selector(".search-summary", state="visible")
+        assert page.inner_text(".search-summary-time").strip() == "na 00:20, jutro"
+    finally:
+        context.close()
+
+    # Ręcznie wybrany inny dzień (pojutrze) zostaje, a cofnięcie dnia na „Dziś" też zostaje
+    context, page = _otworz(przegladarka, adres, ekran=(390, 844), godzina=datetime.time(12, 0))
+    try:
+        page.evaluate("""(pojutrze) => {
+            const sheet = document.querySelector('.when-sheet');
+            sheet.querySelector('.when-wheels').dispatchEvent(new Event('pointerdown', {bubbles: true}));
+            const dni = [...sheet.querySelectorAll('[data-wheel="day"] .when-item')];
+            sheet.querySelector('[data-wheel="day"]').scrollTop
+                = dni.findIndex(d => d.dataset.v === pojutrze) * 40;
+            sheet.querySelector('[data-wheel="hour"]').scrollTop = 8 * 40;
+        }""", pojutrze)
+        page.wait_for_function("document.getElementById('time').value === '08:00'")
+        assert page.input_value("#date") == pojutrze
+
+        page.evaluate("""(dzis) => {
+            const sheet = document.querySelector('.when-sheet');
+            sheet.querySelector('.when-wheels').dispatchEvent(new Event('pointerdown', {bubbles: true}));
+            const dni = [...sheet.querySelectorAll('[data-wheel="day"] .when-item')];
+            sheet.querySelector('[data-wheel="day"]').scrollTop
+                = dni.findIndex(d => d.dataset.v === dzis) * 40;
+        }""", dzis)
+        page.wait_for_function(f"document.getElementById('date').value === '{dzis}'")
+        assert _pastylka(page) == "Odjazd 08:00, dziś"
+    finally:
+        context.close()
+
