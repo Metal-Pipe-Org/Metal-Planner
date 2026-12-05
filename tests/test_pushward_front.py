@@ -9,7 +9,6 @@ import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
-import gtfs
 from test_odswiezanie_pozycji import tryb_deweloperski  # noqa: F401
 from tests.test_uklad_telefonu import PUSTE_ZRODLA, _chromium, _odpowiedz
 
@@ -27,14 +26,10 @@ TABLICA_JS = """(data) => {
 
 
 @pytest.fixture(scope="module")
-def adres():
+def adres(prawdziwa_baza):
     """Serwer w trybie deweloperskim (tryb_deweloperski); test o tym, co jest
     bez niego, sam go zdejmuje na swój czas - serwer czyta tryb przy każdym
     zapytaniu."""
-    try:
-        gtfs.all_stop_names()
-    except FileNotFoundError:
-        pytest.skip("brak bazy rozkładów (data/gtfs.sqlite)")
     from werkzeug.serving import make_server
     import app as aplikacja
     serwer = make_server("127.0.0.1", 0, aplikacja.app, threaded=True)
@@ -44,7 +39,7 @@ def adres():
 
 
 @pytest.fixture(scope="module")
-def przegladarka():
+def przegladarka(prawdziwa_baza):
     with sync_api.sync_playwright() as p:
         browser = _chromium(p)
         yield browser
