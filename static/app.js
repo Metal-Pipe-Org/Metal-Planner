@@ -2500,8 +2500,8 @@ const HEADLINE_GAP = 16;
 
 /** Dokąd z lewej i z prawej sięga to, na czym paskowi stawać nie wolno - ale
     tylko to, co leży na jego wysokości. Z lewej panel i pływające przyciski,
-    z prawej panel ⚙ (okienko z rozkładem pasku nie przeszkadza - samo staje
-    pod nim, patrz placeTimeHeadline). Mierzone, a nie wpisane liczbą: szerokość panelu
+    z prawej panel ⚙ (okienko z rozkładem pasku nie przeszkadza - samo schodzi
+    pod niego, gdy by na siebie weszły, patrz placeTimeHeadline). Mierzone, a nie wpisane liczbą: szerokość panelu
     zmienia suwak, a napis na przycisku trybu zmienia jego szerokość; wpisana
     liczba rozjeżdżała się z każdą taką zmianą. Schowany panel sam wyjeżdża
     poza ekran, więc przestaje być przeszkodą bez osobnej reguły. */
@@ -2549,9 +2549,16 @@ function placeTimeHeadline() {
     const width = el.getBoundingClientRect().width;
     const centred = (window.innerWidth - width) / 2;
     el.style.left = Math.max(guard.left, Math.min(centred, guard.right - width)) + 'px';
-    // Pasek ma pierwszeństwo w górnym rzędzie: okienko z rozkładem schodzi
-    // pod niego, a nie pasek pod okienko.
-    if (flowPanel) flowPanel.style.top = el.getBoundingClientRect().bottom + HEADLINE_GAP + 'px';
+    // Pasek ma pierwszeństwo w górnym rzędzie, ale okienko z rozkładem schodzi
+    // pod niego tylko wtedy, gdy w poziomie by na siebie weszły; inaczej stoi
+    // w samym rogu.
+    const bar = el.getBoundingClientRect();
+    if (flowPanel && !flowPanel.hidden) {
+        const board = flowPanel.getBoundingClientRect();
+        if (bar.left < board.right + HEADLINE_GAP && board.left < bar.right + HEADLINE_GAP) {
+            flowPanel.style.top = bar.bottom + HEADLINE_GAP + 'px';
+        }
+    }
 }
 
 window.addEventListener('resize', placeTimeHeadline);

@@ -4,7 +4,8 @@ Okienko z tablicą odjazdów stoi w tym samym górnym rzędzie co pasek. Gdy pas
 nie mieścił się obok niego, schodził pod okienko i po każdym otwarciu tablicy
 skakał w dół. Test szuka, na komputerze w kilku szerokościach okna, paska
 przy otwartej i zamkniętej tablicy: pasek ma stać w tym samym miejscu, a
-tablica pod nim, nie na nim.
+tablica w rogu, gdy pasek jej nie zasłania, albo pod nim, gdy by na siebie
+weszły (zgłoszenie #403).
 
 Ta sama przeglądarka i ten sam serwer co test układu telefonu - i tak samo
 pomija się bez playwright albo bez bazy rozkładów.
@@ -62,7 +63,13 @@ def test_tablica_nie_spycha_paska(strona):
     assert z["board"]["shown"]
 
     assert z["bar"]["top"] == bez["bar"]["top"] == 16
-    assert z["board"]["top"] >= z["bar"]["bottom"]
+    margines = 16     # ten sam odstęp co HEADLINE_GAP w app.js
+    na_siebie = (z["bar"]["left"] < z["board"]["right"] + margines
+                 and z["board"]["left"] < z["bar"]["right"] + margines)
+    if na_siebie:
+        assert z["board"]["top"] >= z["bar"]["bottom"]
+    else:
+        assert z["board"]["top"] == 16
 
 
 def test_zakres_mapy_na_pasku_tylko_z_ustawieniem(strona):
