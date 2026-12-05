@@ -5592,7 +5592,6 @@ function queryParams() {
         walking: $('walking').checked ? '1' : '0',
         bike_electric: bikeElectricOn ? '1' : '0',
         bike_regular: bikeRegularOn ? '1' : '0',
-        transfer_gain_sec: (Number($('transfer-gain').value) * 60).toFixed(0),
         walk_pace: WALK_PACES[$('walk-pace').value],
         bike_kmh: $('bike-kmh').value,
         bike_overhead_sec: (Number($('bike-overhead').value) * 60).toFixed(0),
@@ -9117,8 +9116,7 @@ function showStartMode(on) {
 // na listę), ale nie błędy w tym samym miejscu: te mówią o wyszukiwaniu. Na telefonie znika też zakładka „Trasy".
 function showRoutes(on) {
     document.body.classList.toggle('routes-off', !on);
-    // Ustawienia samej listy bez listy nic nie zmieniają.
-    $('transfer-gain').closest('.set-row').hidden = !on;
+    // Ustawienie samej listy bez listy nic nie zmienia.
     $('via-open').closest('.set-row').hidden = !on;
     const onRoutes = document.body.classList.contains('view-list')
         && !document.body.classList.contains('mode-timetable');
@@ -9159,7 +9157,6 @@ function repaintLineColors() {
 const SETTING_EFFECTS = {
     'car-count': {react: replanSoon()},
     'bike-count': {react: replanSoon()},
-    'transfer-gain': {react: replanSoon()},
     'walk-pace': {react: replanSoon()},
     'bike-kmh': {react: replanSoon()},
     'bike-overhead': {react: replanSoon()},
@@ -9788,7 +9785,7 @@ function refreshSettingsOrder() {
 }
 
 settingsSearch.addEventListener('input', renderSettingsList);
-// Część wierszy chowają i pokazują inne ustawienia (np. próg przesiadki bez
+// Część wierszy chowają i pokazują inne ustawienia (np. przystanki po drodze bez
 // propozycji tras) - nagłówki muszą to nadążyć.
 new MutationObserver(renderSettingsList).observe(settingsList,
     {attributes: true, attributeFilter: ['hidden'], subtree: true});
