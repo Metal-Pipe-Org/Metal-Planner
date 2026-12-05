@@ -10,9 +10,10 @@ name: "Zgłoszenia i PR-y: zdjęcie stale od razu"
 #  • w PR-ze człowiek wypchnie zmiany, oznaczy go jako gotowy, poprosi
 #    o recenzję albo ją wystawi (recenzję łapiemy przez przekaźnik
 #    pr-review-relay.yml i `workflow_run`, zasada 15 w docs/WORKFLOWS.md),
-#  • człowiek da zgłoszeniu etykietę "external blocked" albo "PR in progress"
-#    (zablokowane nie powinno nosić "stale"; PR to aktywność), a PR-owi
-#    "external blocked",
+#  • człowiek da zgłoszeniu etykietę "external blocked", "PR in progress"
+#    (zablokowane albo w trakcie realizacji nie powinno nosić "stale" —
+#    licznik jest wstrzymany, #485) albo "merged - is it ok?" (to aktywność
+#    zerująca licznik, #485), a PR-owi "external blocked",
 #  • człowiek podepnie zgłoszenie albo PR pod otwarty kamień milowy (sprint,
 #    #473) — chroni tak samo jak "external blocked",
 #  • PR czeka na recenzję człowieka: "stale" ma tam wtedy, gdy recenzja się
@@ -35,9 +36,10 @@ name: "Zgłoszenia i PR-y: zdjęcie stale od razu"
 # issue-labels.yml.
 #
 # Wpisy botów nie uruchamiają nic: biegi dzienne też ich nie liczą jako
-# aktywności. Samo zdjęcie etykiety nie jest wśród wyzwalaczy, więc pętli nie
-# ma. Rodzica z otwartymi pod-zgłoszeniami zostawiamy tak samo jak bieg
-# dzienny.
+# aktywności (wyjątkiem jest "merged - is it ok?", którą issue-labels.yml
+# nadaje po zdjęciu "PR in progress", gdy "stale" już nie ma). Samo zdjęcie
+# etykiety nie jest wśród wyzwalaczy, więc pętli nie ma. Rodzica z otwartymi
+# pod-zgłoszeniami zostawiamy tak samo jak bieg dzienny.
 #
 # Zamknięte wcześniej, zanim to zdarzenie doszło, sprzątnie jednorazowo ręczny
 # bieg (`workflow_dispatch`): biegi dzienne patrzą tylko na otwarte, więc same
@@ -75,7 +77,9 @@ jobs:
               && (github.event.action != 'closed' || github.event.issue.state_reason == 'completed')
               && (github.event.action != 'labeled'
                   || github.event.label.name == 'external blocked'
-                  || (github.event.label.name == 'PR in progress' && !github.event.pull_request))))
+                  || ((github.event.label.name == 'PR in progress'
+                       || github.event.label.name == 'merged - is it ok?')
+                      && !github.event.pull_request))))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Dwa wpisy pod rząd nie mogą się mijać na jednym zgłoszeniu.
@@ -119,13 +123,14 @@ jobs:
             is_pr=$(jq '.pull_request != null' "$RUNNER_TEMP/issue.json")
 
             # Zamknięte jako ukończone (`if:` wyżej przepuszcza tylko takie),
-            # zablokowane, w sprincie, zgłoszenie z PR-em albo PR, który nie czeka
-            # ani na autora, ani na recenzję (stale z zamknięciem dotyczy tylko
-            # PR-ów autora, stale-prs.yml): zdejmujemy bez oglądania osi czasu.
-            # PR czekający na recenzję ("human"): niżej decyduje cisza.
+            # zablokowane, w sprincie, zgłoszenie z "PR in progress" albo PR,
+            # który nie czeka ani na autora, ani na recenzję (stale z zamknięciem
+            # dotyczy tylko PR-ów autora, stale-prs.yml): zdejmujemy bez oglądania
+            # osi czasu. PR czekający na recenzję ("human"): niżej decyduje cisza.
             verdict=$(jq -r --arg author "$LABEL_PR_AUTHOR" --arg human "$LABEL_PR_HUMAN" '
               [.labels[].name] as $l
               | if ($l | index("external blocked") != null)
+                   or (.pull_request == null and ($l | index("PR in progress") != null))
                    or .milestone.state == "open"
                    or (.issue_dependencies_summary.blocked_by // 0) > 0 then "remove"
                 elif .pull_request != null and ($l | index($human)) != null
