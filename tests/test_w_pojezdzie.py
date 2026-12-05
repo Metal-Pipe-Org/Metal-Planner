@@ -463,3 +463,192 @@ def test_brak_bazy_pociagow_nie_wypuszcza_tresci_wyjatku(monkeypatch):
     assert "error" in kierunki.get_json()
     for odpowiedz in (podpowiedzi, kierunki):
         assert "sekretna" not in odpowiedz.get_data(as_text=True)
+
+
+# ----------------------------------------- wyszukiwanie pojazdu jednym polem (#477)
+
+
+def _dzien_szukania():
+    """Syntetyczna sieć do testów search_vehicles:
+    - Tramwaj 16 w obie strony (BISKUPIN / TARNOGAJ) przez PL. GRUNWALDZKI,
+    - Autobus 113 w stronę GALERIA DOMINIKAŃSKA,
+    - Pociąg KD 64402 w stronę Wrocław Główny.
+    """
+    coords = {
+        "TARNOGAJ": (51.080, 17.060),
+        "GRUNW_B": (51.111, 17.060),   # PL. GRUNWALDZKI (w stronę Biskupina)
+        "GRUNW_T": (51.111, 17.061),   # PL. GRUNWALDZKI (w stronę Tarnogaju)
+        "BISKUPIN": (51.105, 17.110),
+        "KRZYKI": (51.072, 17.008),
+        "GALERIA": (51.108, 17.039),
+        "MIKOLAJOW": (51.115, 17.005),
+        "GLOWNY": (51.099, 17.036),
+    }
+    names = {
+        "TARNOGAJ": "TARNOGAJ",
+        "GRUNW_B": "PL. GRUNWALDZKI",
+        "GRUNW_T": "PL. GRUNWALDZKI",
+        "BISKUPIN": "BISKUPIN",
+        "KRZYKI": "KRZYKI",
+        "GALERIA": "GALERIA DOMINIKAŃSKA",
+        "MIKOLAJOW": "Wrocław Mikołajów",
+        "GLOWNY": "Wrocław Główny",
+    }
+    day = make_day([
+        # 16 -> BISKUPIN: kurs 1 właśnie mija PL. GRUNWALDZKI (ok. 10:00)
+        {"trip_id": "t16_blisko", "label": "Tramwaj 16", "headsign": "BISKUPIN",
+         "stops": [("TARNOGAJ", 500, 500), ("GRUNW_B", 600, 600), ("BISKUPIN", 900, 900)]},
+        # 16 -> BISKUPIN: kurs 2 dopiero ruszył z TARNOGAJU (daleko od pl. Grunwaldzkiego)
+        {"trip_id": "t16_daleko", "label": "Tramwaj 16", "headsign": "BISKUPIN",
+         "stops": [("TARNOGAJ", 590, 590), ("GRUNW_B", 1100, 1100), ("BISKUPIN", 1400, 1400)]},
+        # 16 -> TARNOGAJ: kurs w drugą stronę, daleko (przy Biskupinie)
+        {"trip_id": "t16_powrot", "label": "Tramwaj 16", "headsign": "TARNOGAJ",
+         "stops": [("BISKUPIN", 580, 580), ("GRUNW_T", 1000, 1000), ("TARNOGAJ", 1300, 1300)]},
+        # 113 -> GALERIA DOMINIKAŃSKA
+        {"trip_id": "b113", "label": "Autobus 113", "headsign": "GALERIA DOMINIKAŃSKA",
+         "stops": [("KRZYKI", 500, 500), ("GALERIA", 700, 700)]},
+        # Pociąg KD 64402
+        {"trip_id": "PKP:1", "label": "Pociąg KD 64402", "headsign": "Wrocław Główny",
+         "stops": [("MIKOLAJOW", 550, 550), ("GLOWNY", 700, 700)]},
+    ], names=names)
+    day.stop_coords.update(coords)
+    # Przebuduj indeksy nazw (w tym stops_by_alias_key dla „PL. GRUNWALDZKI”).
+    import gtfs
+    day.stops_by_key.clear()
+    day.stops_by_norm_key.clear()
+    day.stops_by_alias_key.clear()
+    for sid, name in day.stop_names.items():
+        gtfs._register_stop_name(day, sid, name)
+    day.pkp_trip_stops = {"PKP:1": [("MIKOLAJOW", 550, 550), ("GLOWNY", 700, 700)]}
+    return day
+
+
+def test_szukanie_dowolna_kolejnosc_i_literowki():
+    """Punkt 2: linia, kierunek i przystanek działają w dowolnej kolejności,
+    bez polskich znaków i z literówkami, w tym numery pociągów."""
+    day = _dzien_szukania()
+    now = 595
+
+    for q in ("16 Biskupin", "Biskupin 16", "16 Biskupn"):
+        wyniki = onboard.search_vehicles(day, q, now_sec=now)
+        real = [w for w in wyniki if not w["fictional"]]
+        assert real and real[0]["num"] == "16" and real[0]["headsign"] == "BISKUPIN", q
+
+    for q in ("16 pl. Grunwaldzki", "plac grunwalzki 16"):
+        wyniki = onboard.search_vehicles(day, q, now_sec=now)
+        real = [w for w in wyniki if not w["fictional"]]
+        assert real and real[0]["num"] == "16" and real[0]["stop"] == "GRUNW_B", q
+
+    galeria = onboard.search_vehicles(day, "Galeria 113", now_sec=now)
+    assert galeria and galeria[0]["num"] == "113" and galeria[0]["headsign"] == "GALERIA DOMINIKAŃSKA"
+
+    for q in ("64402", "KD 644"):
+        pociag = onboard.search_vehicles(day, q, now_sec=now)
+        assert pociag and pociag[0]["mode"] == "train" and "64402" in pociag[0]["num"], q
+
+
+def test_szukanie_kolejnosc_lokalizacja_i_dane_na_zywo():
+    """Punkt 6: lokalizacja porządkuje po odległości, kurs potwierdzony na żywo
+    stoi wyżej niż sam rozkład, a położenie bierze się z danych na żywo."""
+    day = _dzien_szukania()
+    now = 595
+    grunw = (51.111, 17.060)
+
+    # Puste pole bez lokalizacji nic nie zwraca; z lokalizacją daje pojazdy w pobliżu.
+    assert onboard.search_vehicles(day, "", now_sec=now) == []
+    blisko = onboard.search_vehicles(day, "", now_sec=now, lat=grunw[0], lon=grunw[1])
+    assert blisko and blisko[0]["num"] == "16" and blisko[0]["stop"] == "GRUNW_B"
+
+    # Dane na żywo potwierdzają kurs i nadpisują jego położenie (przesuwają
+    # kurs z TARNOGAJU w stronę PL. GRUNWALDZKIEGO).
+    live = [{
+        "line": "16", "kind": "tram",
+        "lat": 51.1105, "lon": 17.0602,
+        "to": "BISKUPIN", "next": "PL. GRUNWALDZKI",
+        "stale": False,
+    }]
+    # Bez lokalizacji: kurs potwierdzony na żywo stoi przed samym rozkładem.
+    bez_gps = onboard.search_vehicles(day, "16", now_sec=now, live_vehicles=live)
+    assert bez_gps[0]["live"] is True
+    assert any(not w["live"] for w in bez_gps[1:])
+
+
+def test_opcje_fikcyjne_gdy_malo_trafnych_wynikow():
+    """Punkt 8: gdy w pobliżu nie ma 16-tki, wpis „16 Biskupin” przy pl. Grunwaldzkim
+    dokłada wyszarzoną opcję fikcyjną dla najbliższego przystanku tej linii;
+    bez kierunku powstaje po jednej opcji na każdy kierunek."""
+    day = _dzien_szukania()
+    # O 2000 s żaden kurs nie jedzie teraz, ale wcześniej/później 16 jeździ.
+    now = 2000
+    grunw = (51.111, 17.060)
+
+    z_kierunkiem = onboard.search_vehicles(day, "16 Biskupin", now_sec=now, lat=grunw[0], lon=grunw[1])
+    assert len(z_kierunkiem) == 1
+    fic = z_kierunkiem[0]
+    assert fic["fictional"] is True
+    assert fic["num"] == "16" and fic["headsign"] == "BISKUPIN"
+    assert fic["stop"] == "GRUNW_B" and fic["stop_name"] == "PL. GRUNWALDZKI"
+
+    # Wybór opcji fikcyjnej odpala istniejący tryb względny w find_ride.
+    ride = onboard.find_ride(day, fic["num"], fic["mode"], fic["stop"], now, fic["headsign"])
+    assert "error" not in ride and ride["late_sec"] > 0
+
+    # Bez kierunku: po jednej opcji fikcyjnej na każdy kierunek linii 16.
+    bez_kierunku = onboard.search_vehicles(day, "16", now_sec=now, lat=grunw[0], lon=grunw[1])
+    kierunki = {w["headsign"] for w in bez_kierunku if w["fictional"]}
+    assert kierunki == {"BISKUPIN", "TARNOGAJ"}
+
+
+def test_linijka_co_rozpoznalo():
+    """Punkt 3: linijka pod polem mówi dokładnie, co wyszukiwarka rozpoznała
+    jako linię, kierunek, przystanek, słowa nierozpoznane i użycie lokalizacji."""
+    day = _dzien_szukania()
+    now = 595
+    grunw = (51.111, 17.060)
+
+    pelny = onboard.search_vehicles_meta(
+        day, "16 Tarnogaj pl. Grunwaldzki", now_sec=now, lat=grunw[0], lon=grunw[1]
+    )["parsed"]
+    assert pelny["line"] == "16"
+    assert pelny["headsign"] == "TARNOGAJ"
+    assert pelny["stop"] == "PL. GRUNWALDZKI"
+    assert pelny["unknown"] == []
+    assert pelny["near_me"] is False
+
+    z_nieznanym = onboard.search_vehicles_meta(
+        day, "16 nieznane", now_sec=now, lat=grunw[0], lon=grunw[1]
+    )["parsed"]
+    assert z_nieznanym["line"] == "16"
+    assert z_nieznanym["unknown"] == ["nieznane"]
+    assert z_nieznanym["near_me"] is True
+
+    # Przy pustym polu linijki nie ma.
+    puste = onboard.search_vehicles_meta(day, "", now_sec=now, lat=grunw[0], lon=grunw[1])
+    assert puste["parsed"] is None
+
+
+def test_wpisany_przystanek_stawia_opcje_fikcyjna_i_jest_w_linijce():
+    """Lista, opcje fikcyjne i linijka „co rozpoznało” korzystają z jednego
+    odczytu wpisu: przy linii, kierunku i przystanku opcja fikcyjna stoi przy
+    wpisanym przystanku (nie przy pasażerze), a „w pobliżu Ciebie” pojawia się
+    tylko wtedy, gdy opcję postawiła lokalizacja. Przecinek nie psuje słów."""
+    day = _dzien_szukania()
+    now = 2000
+    krzyki = (51.072, 17.008)
+
+    z_przystankiem = onboard.search_vehicles_meta(
+        day, "16 tarnogaj, pl. grunwaldzki", now_sec=now, lat=krzyki[0], lon=krzyki[1]
+    )
+    fic = [w for w in z_przystankiem["vehicles"] if w["fictional"]]
+    assert [(w["headsign"], w["stop"]) for w in fic] == [("TARNOGAJ", "GRUNW_T")]
+    linijka = z_przystankiem["parsed"]
+    assert (linijka["headsign"], linijka["stop"]) == ("TARNOGAJ", "PL. GRUNWALDZKI")
+    assert linijka["unknown"] == [] and linijka["near_me"] is False
+
+    bez_przystanku = onboard.search_vehicles_meta(
+        day, "16 tarnogaj", now_sec=now, lat=krzyki[0], lon=krzyki[1]
+    )
+    fic = [w for w in bez_przystanku["vehicles"] if w["fictional"]]
+    assert [(w["headsign"], w["stop"]) for w in fic] == [("TARNOGAJ", "TARNOGAJ")]
+    assert bez_przystanku["parsed"]["stop"] is None
+    assert bez_przystanku["parsed"]["near_me"] is True

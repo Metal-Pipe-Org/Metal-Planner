@@ -416,6 +416,37 @@ def init_routes(app):
             return jsonify({"error": "Nie udało się wczytać danych rozkładu."}), 503
         return jsonify({"trains": onboard.trains(day, request.args.get("q", ""))})
 
+    @app.route("/api/onboard/search")
+    def api_onboard_search():
+        """Wyszukiwanie pojazdu w trybie „Jestem w pojeździe” jednym polem (#477).
+
+        Zawsze bierze TERAZ (czas lokalny Wrocławia), niezależnie od godziny
+        i trybu w formularzu. Pozycje na żywo pobierają się w tle (warmup.no_waiting),
+        żeby pisanie po literze nie czekało na kanał MPK; bez nich działa sam rozkład.
+        """
+        now = datetime.now(vehicles.WARSAW)
+        now_sec = now.hour * 3600 + now.minute * 60 + now.second
+        try:
+            day = gtfs.load_day(now.date())
+        except FileNotFoundError:
+            return jsonify({"error": "Nie udało się wczytać danych rozkładu."}), 503
+        point = _latlon_arg()
+        lat, lon = point if point else (None, None)
+        with warmup.no_waiting():
+            try:
+                live = vehicles.get_vehicles()
+            except (OSError, ValueError, FileNotFoundError):
+                live = None
+        return jsonify(onboard.search_vehicles_meta(
+            day,
+            query=request.args.get("q", ""),
+            now_sec=now_sec,
+            lat=lat,
+            lon=lon,
+            live_vehicles=live,
+            trains=request.args.get("trains", "1") == "1",
+        ))
+
     @app.route("/api/train_delays")
     def api_train_delays():
         """Opóźnienia pociągów z pokazanych tras (zgłoszenie #71, patrz

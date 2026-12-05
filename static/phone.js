@@ -128,8 +128,11 @@ const phoneLayout = (() => {
         // „Szukaj": przy błędzie formularz zostaje do poprawki.
         document.addEventListener('planner:found', event => {
             const onboard = document.body.classList.contains('start-onboard');
+            const obSummaryEl = document.getElementById('ob-summary');
+            const obNum = (obSummaryEl && obSummaryEl.dataset.num)
+                || document.getElementById('ob-line').value.trim();
             const from = onboard
-                ? 'linia ' + document.getElementById('ob-line').value.trim()
+                ? 'linia ' + obNum
                 : document.getElementById('start').value;
             summary.replaceChildren(
                 part('search-summary-from', from),
