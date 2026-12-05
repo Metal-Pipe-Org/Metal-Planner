@@ -1,15 +1,15 @@
 """Start podróży z POKŁADU pojazdu - „jestem w 146, następny przystanek WSIADAM".
 
 Pasażer w autobusie nie stoi w żadnym miejscu, więc nie ma czego wpisać
-w „skąd". Cały tryb sprowadza się do jednego zdania (patrz onboard.py):
-podróż zaczyna się na NASTĘPNYM przystanku, w chwili, gdy pojazd z niego
-rusza - a wtedy „zostaję w środku" jest dla skanu zwykłym wsiadaniem w ten
-sam kurs, bez czekania.
+w „skąd". Pojazd, w którym siedzi, jest pniem mapy i schematu od najbliższego
+przystanku dalej, a z jego przystanków wyrastają odgałęzienia (przesiadka,
+dojście, rower, auto) na tych samych zasadach co po ruchu przy zwykłym
+wyszukiwaniu.
 
-Tu pilnujemy trzech rzeczy: że rozpoznany zostaje właściwy kurs, że
-wyszukiwanie faktycznie rusza spod tego przystanku i o tej sekundzie, i że
-każda propozycja mówi, GDZIE WYSIĄŚĆ - bo to jedyna rzecz, którą pasażer
-w pojeździe musi zrobić, a o którą zwykła lista tras nigdy nie pytała.
+Tu pilnujemy, że rozpoznany zostaje właściwy kurs (także w trybie względnym
+i na pętli), że pień rysuje się do najdalszej wysiadki i zgadza ze schematem,
+że przesiadka na najbliższym przystanku liczy się jako przesiadka z zapasem
+i karą, i że każda propozycja mówi, GDZIE WYSIĄŚĆ.
 """
 
 import datetime
@@ -301,6 +301,10 @@ def _linie_na_mapie(wynik):
     return {s["num"] for s in wynik["segments"]}
 
 
+def _linie_na_schemacie(wynik):
+    return {l["num"] for e in wynik["scheme"]["edges"] for l in e["lines"]}
+
+
 def test_przesiadka_na_starcie_z_pokladu_wymaga_zapasu(install_day):
     """Z pokładu na przystanek się PRZYJEŻDŻA, więc tramwaj, który rusza pół
     minuty po naszym autobusie, jest przesiadką bez zapasu - mapa go nie
@@ -346,6 +350,160 @@ def test_przesiadka_ktora_sie_oplaca_dalej_wygrywa(install_day):
     wynik = _plan(install_day)
 
     assert wynik["journeys"][0]["legs"][0]["num"] == "7"
+
+
+def test_pien_i_odgalezienie_na_mapie_i_schemacie(install_day):
+    """Szybszy tramwaj z najbliższego przystanku nie wyrzuca z mapy pojazdu,
+    w którym pasażer siedzi - oba są na mapie i dokładnie tak samo na
+    schemacie."""
+    wynik = _plan(install_day)
+
+    assert _linie_na_mapie(wynik) == {"146", "7"}
+    assert _linie_na_schemacie(wynik) == {"146", "7"}
+
+
+def test_pien_konczy_sie_na_najdalszej_wysiadce(install_day):
+    """Gdy pojazd po ostatniej sensownej przesiadce oddala się od celu, mapa
+    i schemat rysują go tylko do tego przystanku wysiadania."""
+    install_day(make_day([
+        {"trip_id": "nasz", "label": "Autobus 146", "headsign": "DALEKO",
+         "stops": [("POCZATEK", 0, 0), ("WSIADAM", 600, 600),
+                   ("SRODEK", 1200, 1200), ("DALEKO", 1800, 1800)]},
+        {"trip_id": "dalej", "label": "Tramwaj 10", "headsign": "CEL",
+         "stops": [("SRODEK", 1320, 1320), ("CEL", 1800, 1800)]},
+    ]))
+
+    wynik = flow.plan_flow("", "CEL", NA_CZAS, in_vehicle=_w_pojezdzie())
+
+    assert _linie_na_mapie(wynik) == {"146", "10"}
+    assert _linie_na_schemacie(wynik) == {"146", "10"}
+    przystanki_146 = [p for s in wynik["segments"] if s["num"] == "146"
+                      for p in s["stops_n"]]
+    assert "SRODEK" in przystanki_146
+    assert "DALEKO" not in przystanki_146
+
+
+def test_czekanie_na_przesiadke_z_pokladu_nie_jest_dlugim_marszem(install_day):
+    """Gdy pojazd oddala się od celu i trzeba wysiąść od razu, a na następny
+    kurs czeka się ponad kwadrans, to czekanie na przystanku - nie marsz -
+    więc przesiadka normalnie pojawia się na mapie, a sam pojazd dalej nie
+    jest rysowany."""
+    install_day(make_day([
+        {"trip_id": "nasz", "label": "Autobus 146", "headsign": "DALEKO",
+         "stops": [("POCZATEK", 0, 0), ("WSIADAM", 600, 600),
+                   ("DALEKO", 1800, 1800)]},
+        {"trip_id": "pozny", "label": "Tramwaj 7", "headsign": "CEL",
+         "stops": [("WSIADAM", 1560, 1560), ("CEL", 2100, 2100)]},
+    ]))
+
+    wynik = flow.plan_flow("", "CEL", NA_CZAS, in_vehicle=_w_pojezdzie())
+
+    assert _linie_na_mapie(wynik) == {"7"}
+    assert _linie_na_schemacie(wynik) == {"7"}
+
+
+def test_przesiadka_w_przeciwna_strone_nie_cofa_o_przystanek(install_day):
+    """Gdy pojazd jedzie w przeciwną stronę i przesiadka w tramwaj powrotny
+    jest możliwa już na najbliższym przystanku, mapa nie jedzie przystanku
+    pod prąd, żeby wrócić przez ten sam punkt."""
+    install_day(make_day([
+        {"trip_id": "nasz", "label": "Autobus 146", "headsign": "DALEKO",
+         "stops": [("POCZATEK", 0, 0), ("WSIADAM", 600, 600),
+                   ("ZA_ROGIEM", 720, 720), ("DALEKO", 1800, 1800)]},
+        {"trip_id": "powrot", "label": "Tramwaj 2", "headsign": "CEL",
+         "stops": [("ZA_ROGIEM", 840, 840), ("WSIADAM", 960, 960),
+                   ("CEL", 1800, 1800)]},
+    ]))
+
+    wynik = flow.plan_flow("", "CEL", NA_CZAS, in_vehicle=_w_pojezdzie())
+
+    assert _linie_na_mapie(wynik) == {"2"}
+    assert _linie_na_schemacie(wynik) == {"2"}
+
+
+def test_tryb_wzgledny_przesuwa_tylko_kurs_pasazera(install_day):
+    """Spóźniony pojazd pasażera jedzie od teraz z zachowaniem odstępów między
+    przystankami, a inne kursy zostają przy swoich rozkładowych godzinach."""
+    install_day(make_day([
+        {"trip_id": "nasz", "label": "Autobus 146", "headsign": "DALEKO",
+         "stops": [("POCZATEK", 0, 0), ("WSIADAM", 600, 600),
+                   ("SRODEK", 1200, 1200), ("DALEKO", 1800, 1800)]},
+        # Rozkładowo 146 jest na SRODEK o 00:20, ale przy 5 min spóźnienia
+        # dojeżdża o 00:25 - więc ucieka mu tramwaj z 00:22, a łapie ten z 00:27.
+        {"trip_id": "uciekajacy", "label": "Tramwaj 7", "headsign": "CEL",
+         "stops": [("SRODEK", 1320, 1320), ("CEL", 1620, 1620)]},
+        {"trip_id": "zlapany", "label": "Tramwaj 10", "headsign": "CEL",
+         "stops": [("SRODEK", 1620, 1620), ("CEL", 1920, 1920)]},
+    ]))
+
+    wynik = flow.plan_flow("", "CEL", WHEN.replace(minute=15),
+                           in_vehicle=_w_pojezdzie())
+
+    assert _linie_na_mapie(wynik) == {"146", "10"}
+    assert _linie_na_schemacie(wynik) == {"146", "10"}
+    assert wynik["best_arrival"] == "00:32"
+
+
+def test_tablica_przystanku_w_trybie_wzglednym_przesuwa_tylko_kurs_pasazera(install_day):
+    """Tablica przystanku w trybie względnym pokazuje przesunięty kurs
+    pasażera, a pozostałe kursy i linie zostają przy rozkładzie."""
+    install_day(_day())
+    # O 00:15 kurs 146 z 00:10 jest spóźniony o 5 min (jedzie o 00:15);
+    # kolejny 146 (00:40) i tramwaj 7 (00:11) zostają przy rozkładzie.
+    tablica = planner.stop_timetable(
+        "WSIADAM", WHEN.replace(minute=15), from_sec=900, until_sec=2500,
+        in_vehicle=_w_pojezdzie(),
+    )
+
+    odjazdy = [(d["num"], d["time"]) for d in tablica["departures"]]
+    assert ("146", "00:15") in odjazdy
+    assert ("146", "00:40") in odjazdy
+    assert ("146", "00:10") not in odjazdy
+    assert all(num != "7" for num, _ in odjazdy)
+
+
+def test_podroz_nie_przejezdza_przez_przystanek_zeby_do_niego_wrocic(install_day):
+    """Żadna pokazana podróż (z pokładu ani ze stania na przystanku) nie każe
+    minąć przystanku, pojechać dalej i wrócić na ten sam przystanek."""
+    M = 60
+    T0 = 600
+    # 16 jedzie MOST -> Kościuszki -> HUBSKA; druga 16 wraca HUBSKA -> Kościuszki;
+    # z Kościuszki jedzie 810 do CELU. Obok: 4 MOST -> Kościuszki (a dla „Stoję tutaj"
+    # dwuetapowe dojście A -> B -> Kościuszki, żeby kotwica miała 3 pojazdy).
+    install_day(make_day([
+        {"trip_id": "t16", "label": "Tramwaj 16", "headsign": "TARNOGAJ",
+         "stops": [("POCZ", T0 - 300, T0 - 300), ("MOST", T0, T0),
+                   ("KOSCIUSZKI_A", T0 + 8 * M, T0 + 8 * M),
+                   ("HUBSKA", T0 + 13 * M, T0 + 13 * M),
+                   ("TARNOGAJ", T0 + 20 * M, T0 + 20 * M)]},
+        {"trip_id": "t16_back", "label": "Tramwaj 16", "headsign": "OSOBOWICE",
+         "stops": [("HUBSKA", T0 + 19 * M, T0 + 19 * M),
+                   ("KOSCIUSZKI_B", T0 + 24 * M, T0 + 24 * M),
+                   ("MOST", T0 + 32 * M, T0 + 32 * M)]},
+        {"trip_id": "t4", "label": "Tramwaj 4", "headsign": "KRZYKI",
+         "stops": [("MOST", T0 + 5 * M, T0 + 5 * M),
+                   ("POSREDNI", T0 + 8 * M, T0 + 8 * M)]},
+        {"trip_id": "t5", "label": "Tramwaj 5", "headsign": "KRZYKI",
+         "stops": [("POSREDNI", T0 + 9 * M, T0 + 9 * M),
+                   ("KOSCIUSZKI_B", T0 + 11 * M, T0 + 11 * M)]},
+        {"trip_id": "t810", "label": "Autobus 810", "headsign": "CEL",
+         "stops": [("KOSCIUSZKI_B", T0 + 30 * M, T0 + 30 * M),
+                   ("CEL", T0 + 44 * M, T0 + 44 * M)]},
+    ], names={"KOSCIUSZKI_A": "Kościuszki", "KOSCIUSZKI_B": "Kościuszki"},
+       siblings={"KOSCIUSZKI_A": {"KOSCIUSZKI_B": 120},
+                 "KOSCIUSZKI_B": {"KOSCIUSZKI_A": 120}}))
+
+    z_pokladu = flow.plan_flow(
+        "", "CEL", WHEN.replace(minute=14),
+        in_vehicle=_w_pojezdzie(stop="MOST", num="16", mode="tram", headsign="TARNOGAJ"),
+    )
+    z_przystanku = flow.plan_flow("MOST", "CEL", WHEN.replace(minute=10))
+
+    for wynik in (z_pokladu, z_przystanku):
+        for seg in wynik["segments"]:
+            assert "HUBSKA" not in seg["stops_n"], wynik["scheme"]["moves"]
+        for ruch in wynik["scheme"]["moves"]:
+            assert [l["num"] for l in ruch["lines"]] != ["16", "16", "810"]
 
 
 def test_indeksy_dnia_z_przesunietym_kursem_zgadzaja_sie_z_tablica():

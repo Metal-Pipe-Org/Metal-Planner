@@ -469,6 +469,7 @@ def init_routes(app):
             until_sec=_float_arg("until_sec"),
             trains=request.args.get("trains", "1") == "1",
             day_offset=_int_arg("day_offset") or 0,
+            in_vehicle=_onboard_arg(),
         ))
 
     @app.route("/api/flow")

@@ -105,33 +105,87 @@ def place(day, stop):
     return day.place_of.get(stop, stop)
 
 
-def instances_of(day, classes, query_sec, back=False):
-    """Egzemplarze ze wszystkich klas podróży (po jednym na wariant numerów)."""
+def _revisits_place(day, rides, seated_place=None):
+    """Czy podróż przejeżdża przez jakieś miejsce i w kolejnym przejeździe do
+    niego wraca (np. 16 przez Kościuszki na Hubską, a potem 16 z powrotem na
+    Kościuszki). Przystanek samej przesiadki (wysiadka poprzedniego = wsiadanie
+    następnego) nie jest powrotem."""
+    if len(rides) < 2 and seated_place is None:
+        return False
     conns = day.conns
+    seen = set()
+    prev_alight_p = None
+    if seated_place is not None:
+        first_board = place(day, conns[rides[0][0]][2])
+        if first_board != seated_place:
+            seen.add(seated_place)
+    for k, (board, alight) in enumerate(rides):
+        idxs = gtfs.trip_conns(day, conns[board][4])
+        lo, hi = idxs.index(board), idxs.index(alight)
+        board_p = place(day, conns[board][2])
+        if k and board_p in seen and board_p != prev_alight_p:
+            return True
+        stops_after = [place(day, conns[i][3]) for i in idxs[lo:hi + 1]]
+        if any(p in seen and p != board_p for p in stops_after):
+            return True
+        seen.add(board_p)
+        seen.update(stops_after)
+        prev_alight_p = stops_after[-1]
+    return False
+
+
+def instances_of(day, classes, query_sec, back=False, seated=None):
+    """Egzemplarze ze wszystkich klas podróży (po jednym na wariant numerów).
+
+    `seated` = (trip_id, stop_id) przy starcie z pokładu: pojazd, w którym
+    pasażer już siedzi, i jego najbliższy przystanek. Podróż, która nie jedzie
+    nim dalej (wysiadka od razu na najbliższym przystanku), nadal ma ten pojazd
+    jako pierwszy - liczy się więc jako przesiadka, nie jako osobny start
+    z chodnika (bez czekania liczonego jako marsz i bez zderzenia sygnatur
+    z dalszą jazdą tym samym pojazdem)."""
+    conns = day.conns
+    seated_trip, seated_stop = seated if seated is not None else (None, None)
+    seated_place = place(day, seated_stop) if seated_stop is not None else None
     out = []
     for cls in classes:
         for nums, rides in cls["kept"]:
             ordered = tuple(sorted(rides, key=lambda r: conns[r[0]][0]))
             first = conns[ordered[0][0]][0]
-            walk = ((first - cls["dep"]) + (cls["arr"] - conns[ordered[-1][1]][1])
+            exited = seated_trip is not None and conns[ordered[0][0]][4] != seated_trip
+            if _revisits_place(day, ordered, seated_place if exited else None):
+                continue
+            if seated_trip is not None:
+                board_stop = conns[ordered[0][0]][2]
+                lead = (0 if not exited or board_stop == seated_stop
+                        else gtfs.walk_seconds(day, seated_stop, board_stop))
+            else:
+                lead = first - cls["dep"]
+            tail = cls["arr"] - conns[ordered[-1][1]][1]
+            walk = (lead + tail
                     + sum(gtfs.walk_seconds(day, conns[a][3], conns[b][2])
                           for (_, a), (b, _) in zip(ordered, ordered[1:])
                           if conns[a][3] != conns[b][2]))
-            out.append({
+            sig = tuple((place(day, conns[b][2]), place(day, conns[a][3]))
+                        for b, a in ordered)
+            if exited:
+                sig = ((seated_place, seated_place),) + sig
+            inst = {
                 "walk": walk,
-                "lead": first - cls["dep"],
-                "tail": cls["arr"] - conns[ordered[-1][1]][1],
+                "lead": lead,
+                "tail": tail,
                 "rides": ordered,
-                "n": len(ordered),
+                "n": len(ordered) + (1 if exited else 0),
                 "arr": cls["arr"],
                 "dep": cls["dep"],
                 "nums": nums,
                 "first": first,
-                "sig": tuple((place(day, conns[b][2]), place(day, conns[a][3]))
-                             for b, a in ordered),
+                "sig": sig,
                 "just_left": not back and cls["dep"] < query_sec,
                 "back": back,
-            })
+            }
+            if exited:
+                inst["seated_exit"] = (seated_trip, seated_stop, query_sec)
+            out.append(inst)
     return out
 
 
@@ -186,7 +240,7 @@ def step_same_vehicles(ctx, insts):
     best = {}
     group = {}
     for inst in insts:
-        key = tuple(day.conns[board][4] for board, _ in inst["rides"])
+        key = _trips(day, inst)
         group.setdefault(key, []).append(inst["rides"])
         old = best.get(key)
         if old is None:
@@ -195,11 +249,12 @@ def step_same_vehicles(ctx, insts):
 
         def rank(i):
             # Z równych: bez marszu między słupkami, a potem przesiadka tam,
-            # gdzie drogi pojazdów się rozchodzą - po co wysiadać wcześniej
-            # i czekać, skoro pierwszy pojazd jedzie dalej tą samą drogą
-            # (113 do ROD Bajki, a 146 i tak jedzie przez Dworzec).
+            # gdzie drogi pojazdów się rozchodzą (późniejsze wsiadanie w
+            # ostatni pojazd - bez jazdy jeden przystanek w przeciwną stronę
+            # i powrotu przez ten sam punkt).
             return (not is_exact(ctx, i), *sooner(i),
-                    walked_sec(day, i), -sum(alight for _, alight in i["rides"]))
+                    walked_sec(day, i), -i["rides"][-1][0],
+                    -sum(alight for _, alight in i["rides"]))
         if rank(inst) < rank(old):
             best[key] = inst
     for key, inst in best.items():
@@ -224,10 +279,16 @@ def walked_sec(day, inst):
     """Ile sekund marszu między słupkami przy przesiadkach egzemplarza."""
     if "walked" not in inst:
         conns = day.conns
-        inst["walked"] = sum(
+        total = sum(
             gtfs.walk_seconds(day, conns[a][3], conns[b][2])
             for (_, a), (b, _) in zip(inst["rides"], inst["rides"][1:])
             if conns[a][3] != conns[b][2])
+        se = inst.get("seated_exit")
+        if se is not None:
+            board_stop = conns[inst["rides"][0][0]][2]
+            if se[1] != board_stop:
+                total += gtfs.walk_seconds(day, se[1], board_stop)
+        inst["walked"] = total
     return inst["walked"]
 
 
@@ -324,7 +385,7 @@ def step_same_vehicle_fallback(ctx, insts):
         prefix = _trips(day, inst, k)
         fallbacks = [y for y in ctx["pool"]
                      if not y["just_left"]
-                     and k < y["n"] <= inst["n"]
+                     and k <= y["n"] <= inst["n"]
                      and (y["dep"] >= inst["dep"] - FALLBACK_LATER_SEC if ctx["back"]
                           else y["arr"] <= inst["arr"] + FALLBACK_LATER_SEC)
                      and _trips(day, y, k) == prefix
@@ -339,8 +400,11 @@ def step_same_vehicle_fallback(ctx, insts):
     return insts + extra
 
 
-def _trips(day, inst, count):
-    return tuple(day.conns[board][4] for board, _ in inst["rides"][:count])
+def _trips(day, inst, count=None):
+    se = inst.get("seated_exit")
+    trips = ((se[0],) if se is not None else ()) + tuple(
+        day.conns[board][4] for board, _ in inst["rides"])
+    return trips if count is None else trips[:count]
 
 
 def departures_back(own):
@@ -396,7 +460,7 @@ def departures_of_move(ctx, own, everything):
 
 
 def choose(day, insts, query_sec, best_arr, gain_sec, wider=0, prefer=None,
-           origin_sec=None, exact=None, back=False):
+           origin_sec=None, exact=None, back=False, seated=None):
     """(ruchy do pokazania, ile ukryto, czy jest co złapać, kotwica):
     [{sig, shown: [egzemplarze], first, cost, far_walk, branches}] od
     najlepszego. `exact` to najszybsza podróż z paska (patrz rides_key): jest
@@ -407,7 +471,8 @@ def choose(day, insts, query_sec, best_arr, gain_sec, wider=0, prefer=None,
         return [], 0, True, None
     ctx = {"day": day, "query_sec": query_sec, "gain_sec": gain_sec,
            "reasonable_sec": reasonable_sec(best_arr, query_sec, wider),
-           "exact": tuple(exact) if exact else None, "back": back}
+           "exact": tuple(exact) if exact else None, "back": back,
+           "seated": seated}
     ctx["pool"] = sorted(step_one_per_departure(ctx, step_same_vehicles(
         ctx, step_reasonable(ctx, insts))),
                          key=lambda i: cost(i, gain_sec))
@@ -478,7 +543,7 @@ def add_branches(ctx, shown, insts, by_sig, origin_sec, anchor):
     conns = day.conns
 
     def trips_of(inst):
-        return tuple(conns[board][4] for board, _ in inst["rides"])
+        return _trips(day, inst)
 
     def lead_of(inst):
         return origin_sec.get(conns[inst["rides"][0][0]][2], 0)
@@ -489,8 +554,12 @@ def add_branches(ctx, shown, insts, by_sig, origin_sec, anchor):
     def place_walks(inst):
         """Przesiadki z przejściem do INNEGO miejsca (słupek obok na tym samym
         przystanku to nie marsz)."""
-        return sum(1 for (_, a), (b, _) in zip(inst["rides"], inst["rides"][1:])
-                   if place(day, conns[a][3]) != place(day, conns[b][2]))
+        extra = 0
+        se = inst.get("seated_exit")
+        if se is not None and place(day, se[1]) != place(day, conns[inst["rides"][0][0]][2]):
+            extra = 1
+        return extra + sum(1 for (_, a), (b, _) in zip(inst["rides"], inst["rides"][1:])
+                           if place(day, conns[a][3]) != place(day, conns[b][2]))
 
     def way_of(inst):
         board, alight = inst["rides"][0]
@@ -516,8 +585,8 @@ def add_branches(ctx, shown, insts, by_sig, origin_sec, anchor):
         own = line_of(main)
         for inst in by_sig.get(main["sig"], ()):
             if (inst["just_left"] or inst["rides"][1:] != main["rides"][1:]
-                    or inst["n"] != main["n"] or (main["n"] == 1 and inst["arr"] > main["arr"]
-                                                  + EPSILON_SEC)):
+                    or inst["n"] != main["n"]
+                    or (len(main["rides"]) == 1 and inst["arr"] > main["arr"] + EPSILON_SEC)):
                 continue
             line = line_of(inst)
             if line != own and not same_way(main, inst):
@@ -627,10 +696,11 @@ def add_branches(ctx, shown, insts, by_sig, origin_sec, anchor):
             # ruchy po jednym: im dalej od najlepszego, tym mniej miejsca.
             if move is not anchor:
                 break
-    for move in shown:
-        move["branches"] += [other for inst in [move["first"], *move["branches"]]
-                             for other in near_boardings(day, inst, origin_sec,
-                                                         ctx["query_sec"])]
+    if ctx["seated"] is None:
+        for move in shown:
+            move["branches"] += [other for inst in [move["first"], *move["branches"]]
+                                 for other in near_boardings(day, inst, origin_sec,
+                                                             ctx["query_sec"])]
 
 
 def near_boardings(day, inst, origin_sec, query_sec):
@@ -757,16 +827,17 @@ def readable(day, moves, anchor, by_sig=None, back=False):
         # tam sam, nie jest przesiadką, której pasażer szukał.
         base = walked_sec(day, inst)
         base_slack = slack_of(day, inst)
+        se = inst.get("seated_exit")
         options = [rides for rides in variants_of(day, inst)
                    if rides == inst["rides"]
-                   or (walked_sec(day, {"rides": rides}) <= base
-                       and min((s for s, _ in transfer_slacks(day, {"rides": rides})),
+                   or (walked_sec(day, {"rides": rides, "seated_exit": se}) <= base
+                       and min((s for s, _ in transfer_slacks(day, {"rides": rides, "seated_exit": se})),
                                default=10 ** 6) >= (10 ** 6 if base_slack is None else base_slack))]
         scored = [(sum(clashes(passes_and_transfers(day, rides), o) for o in against), k, rides)
                   for k, rides in enumerate(options)]
         clash, _, rides = min(scored)
         if rides != inst["rides"]:
-            move["first"] = dict(inst, rides=rides, n=len(rides))
+            move["first"] = dict(inst, rides=rides, n=len(rides) + (1 if se else 0))
             move["first"].pop("slack", None)
             move["first"].pop("walked", None)
         return clash, passes_and_transfers(day, move["first"]["rides"])
@@ -827,16 +898,25 @@ STEPS = [step_reasonable, step_same_vehicles, step_one_per_departure,
 # --- zapas przesiadki i następny odjazd ---
 
 def transfer_slacks(day, inst):
-    """[(zapas w sekundach, indeks przejazdu, na który się przesiada)]: ile
+    """[(zapas w sekundach, indeks pojazdu, na który się przesiada)]: ile
     zostaje po dojściu między słupkami, zanim odjedzie następny pojazd."""
     conns = day.conns
     out = []
+    se = inst.get("seated_exit")
+    offset = 0
+    if se is not None:
+        _, from_stop, arr_t = se
+        board = inst["rides"][0][0]
+        to_stop = conns[board][2]
+        walk = 0 if from_stop == to_stop else gtfs.walk_seconds(day, from_stop, to_stop)
+        out.append((conns[board][0] - (arr_t + walk), 1))
+        offset = 1
     for k in range(1, len(inst["rides"])):
         prev_alight = inst["rides"][k - 1][1]
         board = inst["rides"][k][0]
         from_stop, to_stop = conns[prev_alight][3], conns[board][2]
         walk = 0 if from_stop == to_stop else gtfs.walk_seconds(day, from_stop, to_stop)
-        out.append((conns[board][0] - (conns[prev_alight][1] + walk), k))
+        out.append((conns[board][0] - (conns[prev_alight][1] + walk), k + offset))
     return out
 
 

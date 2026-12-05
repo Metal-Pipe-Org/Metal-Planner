@@ -3969,14 +3969,25 @@ function loadTimetable(dot, where, sec) {
     const filtr = where.lines
         ? where.lines.map(l => `${lineKey(l)}/${l.flow || ''}/${l.arrive || ''}`).join('|')
         : '';
+    const ob = lastFlow && lastFlow.onboard && lastFlow.onboard.late_sec
+        ? lastFlow.onboard : null;
+    const obKey = ob ? `${ob.num}/${ob.mode}/${ob.stop}/${ob.at}/${ob.late_sec}` : '';
     const key = `${where.name || where.lat + ',' + where.lon}`
-        + `@${date}@${dayOffset}@${from}@${sec}@${filtr}@${where.deadline || ''}@${trainsOn}`;
+        + `@${date}@${dayOffset}@${from}@${sec}@${filtr}@${where.deadline || ''}@${trainsOn}@${obKey}`;
     const cached = timetableCache.get(key);
     if (cached !== undefined) { emitTimetable(dot, cached); return; }
 
     const query = where.name
         ? {stop: where.name, date, day_offset: dayOffset, from_sec: from}
         : {lat: where.lat, lon: where.lon, date, day_offset: dayOffset, from_sec: from};
+    if (ob) {
+        query.time = ob.at;
+        query.onboard_num = ob.num;
+        if (ob.mode) query.onboard_mode = ob.mode;
+        if (ob.headsign) query.onboard_headsign = ob.headsign;
+        query.onboard_stop = ob.stop;
+        query.onboard_slack_sec = '0';
+    }
     // Z zapasem PRZY KAŻDEJ kropce, nie tylko przy węźle wachlarza: przy
     // węźle część odjazdów odsiewamy, a przy kropce wybranej trasy pytamy
     // o tyle, ile suwak w ogóle pozwala pokazać. Bez tego serwerowa domyślna
@@ -5254,6 +5265,7 @@ const OB_LINE_LIMIT = 8;
 
 let onboardOn = false;
 let obDirections = [];     // kierunki wczytanej linii (patrz /api/onboard)
+let obLoadedKey = '';      // wczytana trójka linia/rodzaj/data - change po Enter/kliknięciu nie resetuje wyboru
 let obToken = 0;           // odsiewa odpowiedzi na nieaktualną już linię
 // Czy komplet ma być zwinięty do jednej linijki. Chęć, nie stan: zwija się
 // tylko wtedy, gdy wybór jest KOMPLETNY (patrz syncOnboardView), więc zmiana
@@ -5432,6 +5444,7 @@ function setStartMode(vehicle, focus = true) {
     updatePointMarker('start', null);
     restyle(previous);
     showLocateMsg('');
+    if (vehicle) hideRecallOffer();
     hideObWarn();
     saveUiState({startOnboard: vehicle});
     // Kursor w polu linii tylko wtedy, gdy ktoś sam kliknął przełącznik.
@@ -5445,24 +5458,32 @@ function setStartMode(vehicle, focus = true) {
     zwykle dotyczy dziś, ale nie musi - pole daty stoi tuż obok. */
 function loadDirections() {
     const num = obLineInput.value.trim();
+    const mode = num ? obLineMode(num) : '';
+    const date = $('date').value;
+    const key = num ? `${num}\0${mode}\0${date}` : '';
+    if (key && key === obLoadedKey) return;
+    obLoadedKey = key;
     obDirections = [];
     fillDirections();
     if (!num) { obNote(''); return; }
 
     const mine = ++obToken;
     obNote('Szukam kierunków…');
-    fetch('/api/onboard?' + new URLSearchParams({
-        num, mode: obLineMode(num), date: $('date').value,
-    }))
+    fetch('/api/onboard?' + new URLSearchParams({num, mode, date}))
         .then(r => r.json())
         .then(data => {
             if (mine !== obToken) return;
-            if (data.error) { obNote(data.error); return; }
+            if (data.error) { obLoadedKey = ''; obNote(data.error); return; }
             obDirections = data.directions || [];
             fillDirections();
             obNote(obDirections.length ? '' : (data.note || 'Ta linia dziś nie kursuje.'));
         })
-        .catch(() => { if (mine === obToken) obNote('Nie udało się pobrać kierunków.'); });
+        .catch(() => {
+            if (mine === obToken) {
+                obLoadedKey = '';
+                obNote('Nie udało się pobrać kierunków.');
+            }
+        });
 }
 
 /** Lista kierunków, a po niej lista przystanków - w tej kolejności, bo
@@ -5873,7 +5894,8 @@ function schemeStrands(scheme) {
 function schemeBoxes(scheme, strands, data) {
     const boxes = new Map();
     for (const node of scheme.nodes) {
-        const label = node.role === 'start' ? 'Start: ' + displayValue(data.start)
+        const label = node.role === 'start'
+            ? (data.onboard ? displayValue(data.start) : 'Start: ' + displayValue(data.start))
             : node.role === 'end' ? 'Cel: ' + displayValue(data.end)
             : node.place;
         // Przejazd przez węzeł zajmuje jedno miejsce na górze i na dole naraz.
@@ -6267,17 +6289,35 @@ function schemeWalkLayer(boxes, walks, routes = new Map()) {
     return out;
 }
 
-function schemeSvg(boxes, strands, pairs, routes = new Map(), cars = [], bikePlaces = []) {
+function schemeSvg(boxes, strands, pairs, routes = new Map(), cars = [], bikePlaces = [],
+                   onboard = null) {
     const branches = schemeBranches(boxes, strands);
-    const labels = schemeBadges(boxes, strands, branches);
+    let incoming = null;
+    if (onboard) {
+        const startBox = [...boxes.values()].find(b => b.node.role === 'start');
+        if (startBox) {
+            const x = startBox.x + startBox.w / 2;
+            const y2 = startBox.y, y1 = y2 - 64;
+            incoming = {
+                from: '', to: startBox.node.id,
+                lines: [{num: onboard.num, kind: onboard.mode}],
+                label: onboard.num, next: null, prev: null, merges: [],
+                alight: [], arrow: true, curved: false,
+                points: [[x, y1], [x, y2]],
+            };
+        }
+    }
+    const allStrands = incoming ? [...strands, incoming] : strands;
+    const labels = schemeBadges(boxes, allStrands, branches);
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const b of boxes.values()) {
         minX = Math.min(minX, b.x); maxX = Math.max(maxX, b.x + b.w);
         minY = Math.min(minY, b.y); maxY = Math.max(maxY, b.y + b.h);
     }
-    for (const s of [...strands, ...branches]) {
+    for (const s of [...allStrands, ...branches]) {
         for (const [x, y] of s.points) {
             minX = Math.min(minX, x - 30); maxX = Math.max(maxX, x + 30);
+            minY = Math.min(minY, y); maxY = Math.max(maxY, y);
         }
         if (s.badge) { minX = Math.min(minX, s.badge.x); maxX = Math.max(maxX, s.badge.x + s.badge.w); }
     }
@@ -6329,7 +6369,7 @@ function schemeSvg(boxes, strands, pairs, routes = new Map(), cars = [], bikePla
     };
     const pathOf = (curved, points) => curved ? curvePath(points)
         : points.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
-    for (const s of strands) {
+    for (const s of allStrands) {
         lines += stroke(s.lines, s.label, pathOf(s.curved, s.points), s.arrow, '', s.from, `${s.from}>${s.to}`, s.to);
         if (s.next) {
             // Linie jadące dalej przechodzą przez pudełko jedną prostą kreską.
@@ -6838,7 +6878,8 @@ function renderScheme(data) {
         window.schemeLast = schemeLast;
         const canvas = $('scheme-canvas');
         canvas.innerHTML = schemeSvg(boxes, strands, scheme.pairs, routes, scheme.cars || [],
-                                     [...(data.bike_places || []), ...(data.bike_spots || [])]);
+                                     [...(data.bike_places || []), ...(data.bike_spots || [])],
+                                     data.onboard || null);
         panel.hidden = false;
         setSchemeCollapsed(schemeCollapsed);
         bindSchemeNodes(canvas, data);
@@ -7035,10 +7076,11 @@ function layoutLayers(scheme, boxes, strands, walkPairs, seed = 0) {
             });
         }
     }
-    // Start i cel stoją na środku reszty rysunku.
+    // Start i cel stoją na środku reszty rysunku (bez węzłów pośrednich - na środku siebie).
     const inner = [...cx].filter(([item]) => item.id !== startId && item.id !== endId);
-    const lo = Math.min(...inner.map(([item, x]) => x - item.w / 2));
-    const hi = Math.max(...inner.map(([item, x]) => x + item.w / 2));
+    const span = inner.length ? inner : [...cx];
+    const lo = Math.min(...span.map(([item, x]) => x - item.w / 2));
+    const hi = Math.max(...span.map(([item, x]) => x + item.w / 2));
     cx.set(items.get(startId), (lo + hi) / 2);
     cx.set(items.get(endId), (lo + hi) / 2);
     const ROW = SCHEME_BOX_H + 100;
@@ -8033,7 +8075,7 @@ attachAutocomplete(startInput, () => {
     onEnter: () => (startInput.value.trim() && !endInput.value.trim() ? focusEnd() : search())});
 attachAutocomplete(endInput, () => {
     if (isPoint(sel.end)) { sel.end = null; updatePointMarker('end', null); }
-    if (startInput.value) search();
+    if (onboardOn ? onboardReady() : startInput.value) search();
     else if (!onboardOn) startFromHere();
 }, {suggest: suggestRecentFirst('end'),
     onEnter: () => (endInput.value.trim() && !startInput.value.trim() && !onboardOn
