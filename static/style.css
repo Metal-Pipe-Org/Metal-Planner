@@ -2606,17 +2606,31 @@ body.pushward-on .tt-times [data-dep-sec] { cursor: pointer; text-decoration: un
 
 #flow-panel[hidden] { display: none; }
 
-/* Schemat obok mapy (#367) - prawa część ekranu,
+/* Schemat (#367) - prawa część ekranu,
    pod okienkiem z rozkładem: mapa i schemat mają być widoczne naraz. Rysunek
    przybliża się i przesuwa w oknie panelu, a cały panel zwija się do
    nagłówka - tak jak lista propozycji. */
 .scheme-panel {
+    --scheme-right: 16px;
+    --scheme-left: 16px;
     position: fixed;
-    right: 16px;
+    right: var(--scheme-right);
     bottom: 16px;
     z-index: 890;
-    width: min(560px, 45vw);
-    max-width: calc(100vw - 32px);
+    display: flex;
+    flex-direction: column;
+    /* --scheme-w i --scheme-h ustawia uchwyt w rogu (applySchemeSize w app.js). */
+    width: var(--scheme-w, min(560px, 45vw));
+    max-width: calc(100vw - var(--scheme-right) - var(--scheme-left));
+    /* Węższy nie mieści nagłówka z przyciskami. Wygrywa z max-width: na
+       wąskim ekranie z otwartym ⚙ panel raczej wejdzie pod formularz, niż
+       zrobi się paskiem. */
+    min-width: 320px;
+    /* Górny brzeg zostaje pod pływającymi przyciskami (72 px od góry): nad
+       nimi uchwyt chowałby się pod przyciskiem. Rozmiar zapamiętany na
+       większym ekranie też nie wypycha tam nagłówka - ustępuje samo okno
+       z rysunkiem. */
+    max-height: calc(100vh - 88px);
     padding: 6px 8px 8px;
     border-radius: 10px;
     background: var(--surface);
@@ -2625,9 +2639,39 @@ body.pushward-on .tt-times [data-dep-sec] { cursor: pointer; text-decoration: un
 
 .scheme-panel[hidden] { display: none; }
 
+/* Formularz leży wyższą warstwą: panel poszerzony przy schowanym formularzu
+   po jego pokazaniu wchodziłby pod niego razem z uchwytem w rogu. */
+body:not(.panel-hidden) .scheme-panel { --scheme-left: calc(var(--sidebar-w) + 32px); }
+
+.scheme-resize {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    width: 14px;
+    height: 14px;
+    cursor: nwse-resize;
+    touch-action: none;
+}
+
+.scheme-resize::before {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 6px;
+    height: 6px;
+    border-top: 2px solid var(--ink-faint);
+    border-left: 2px solid var(--ink-faint);
+    border-top-left-radius: 3px;
+    opacity: 0.6;
+}
+
+.scheme-resize:hover::before { opacity: 1; }
+
 /* Panel ⚙ sięga do dołu ekranu - jak okienko z rozkładem, schemat odsuwa się
    w lewo, bo przełącznik eksperymentu siedzi właśnie w tym panelu. */
-body.dev-open .scheme-panel { right: 322px; }
+body.dev-open .scheme-panel { --scheme-right: 322px; }
 
 .scheme-head {
     display: flex;
@@ -2652,7 +2696,7 @@ body.dev-open .scheme-panel { right: 322px; }
 
 .scheme-viewport {
     position: relative;
-    height: min(62vh, 640px);
+    height: var(--scheme-h, min(62vh, 640px));
     margin-top: 6px;
     overflow: hidden;
     border-radius: 6px;
@@ -2664,7 +2708,8 @@ body.dev-open .scheme-panel { right: 322px; }
 
 .scheme-panel.collapsed .scheme-viewport,
 .scheme-panel.collapsed #scheme-moves,
-.scheme-panel.collapsed #scheme-fit { display: none; }
+.scheme-panel.collapsed #scheme-fit,
+.scheme-panel.collapsed .scheme-resize { display: none; }
 
 /* Ile trwa każdy ruch: jedna linijka pod rysunkiem, poza nim - godzin w samym
    schemacie nie ma. */
