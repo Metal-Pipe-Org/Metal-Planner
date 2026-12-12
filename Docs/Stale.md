@@ -1,3 +1,7 @@
+---
+pierwszy_prog: 25
+czas_na_odpowiedz_dni: 7
+---
 # Scope
 Mechanizm, który rozpoznaje, kiedy zgłoszenia są stale, oznacza je i coś z nimi robi.
 
@@ -9,7 +13,7 @@ Mechanizm, który rozpoznaje, kiedy zgłoszenia są stale, oznacza je i coś z n
 ## Zgłoszenia
 
 ### Kiedy zgłoszenie dostaje etykietę `stale`?
-Kiedy liczba zgłoszeń zamkniętych w repo jako *completed* od ostatniej aktywności w tym zgłoszeniu przekroczy pierwszy próg (zob. Wartości).
+Kiedy liczba zgłoszeń zamkniętych w repo jako *completed* od ostatniej aktywności w tym zgłoszeniu przekroczy pierwszy próg (`= this.pierwszy_prog` zgłoszeń, zob. Wartości).
 
 ### Co liczy się jako aktywność w zgłoszeniu?
 1. Założenie zgłoszenia.
@@ -26,7 +30,7 @@ Zdecydować, czy zgłoszenie zostaje otwarte, czyli czy jest aktualne i ma wysta
 W każdym przypadku decyzję trzeba uzasadnić w komentarzu.
 
 ### Co, jeśli nikt nie zareaguje?
-Jeżeli po komunikacie zgłoszenie na tej samej zasadzie przekroczy drugi próg i minie gwarantowany czas na odniesienie się do komunikatu, zamyka się automatycznie z wyjaśnieniem, dlaczego tak się stało.
+Jeżeli po komunikacie zgłoszenie na tej samej zasadzie przekroczy drugi próg (`= this.pierwszy_prog * 2` zgłoszeń) i minie gwarantowany czas na odniesienie się do komunikatu (`= this.czas_na_odpowiedz_dni` dni), zamyka się automatycznie z wyjaśnieniem, dlaczego tak się stało.
 
 ## PR-y
 %%unchanged and undocumented for now%%
@@ -34,6 +38,6 @@ Jeżeli po komunikacie zgłoszenie na tej samej zasadzie przekroczy drugi próg 
 # Wartości
 | Wartość | Ile |
 |---|---|
-| Pierwszy próg | 25 zamkniętych zgłoszeń |
-| Drugi próg | pierwszy × 2 |
-| Gwarantowany czas na odniesienie się do komunikatu | 7 dni |
+| Pierwszy próg | `= this.pierwszy_prog` zamkniętych zgłoszeń |
+| Drugi próg | pierwszy × 2 (`= this.pierwszy_prog * 2`) |
+| Gwarantowany czas na odniesienie się do komunikatu | `= this.czas_na_odpowiedz_dni` dni |
