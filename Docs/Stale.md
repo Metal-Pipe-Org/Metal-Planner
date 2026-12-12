@@ -18,7 +18,10 @@ Kiedy liczba zgłoszeń zamkniętych w repo jako *completed* od ostatniej aktywn
 ### Co liczy się jako aktywność w zgłoszeniu?
 1. Założenie zgłoszenia.
 2. Komentarz człowieka.
-3. PR, który wskazuje na zgłoszenie albo jest do niego podpięty ręcznie.
+3. PR, który wskazuje na zgłoszenie:
+	- liczy się tylko PR, który faktycznie nad zgłoszeniem pracuje (ma Closes albo Refs),
+    - dopóki taki PR jest otwarty, licznik stoi,
+    - aktywnością jest też scalenie tego PR-a (moment, gdy zgłoszenie dostaje „merged - is it ok?”).
 4. Ponowne otwarcie przez człowieka.
 
 ### Co się dzieje, gdy zgłoszenie dostanie etykietę?
@@ -36,8 +39,8 @@ Jeżeli po komunikacie zgłoszenie na tej samej zasadzie przekroczy drugi próg 
 %%unchanged and undocumented for now%%
 
 # Wartości
-| Wartość | Ile |
-|---|---|
-| Pierwszy próg | `= this.pierwszy_prog` zamkniętych zgłoszeń |
-| Drugi próg | pierwszy × 2 (`= this.pierwszy_prog * 2`) |
-| Gwarantowany czas na odniesienie się do komunikatu | `= this.czas_na_odpowiedz_dni` dni |
+| Wartość                                            | Ile                                         |
+| -------------------------------------------------- | ------------------------------------------- |
+| Pierwszy próg                                      | `= this.pierwszy_prog` zamkniętych zgłoszeń |
+| Drugi próg                                         | pierwszy × 2 (`= this.pierwszy_prog * 2`)   |
+| Gwarantowany czas na odniesienie się do komunikatu | `= this.czas_na_odpowiedz_dni` dni          |
