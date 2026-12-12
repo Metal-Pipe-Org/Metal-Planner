@@ -128,11 +128,15 @@ closed_since() {
     closed_after(last_active($i[0]; $t[0]); $c[0])'
 }
 
-# closed_completed — daty zamknięcia (ISO) wszystkich zgłoszeń zamkniętych
-# jako ukończone, jako tablica JSON. Bez PR-ów i bez „not planned” czy
-# duplikatów: liczy się tylko zrobiona praca. Raz na bieg, nie na zgłoszenie.
+# closed_completed OD — daty zamknięcia (ISO) zgłoszeń zamkniętych jako
+# ukończone, jako tablica JSON. Bez PR-ów i bez „not planned” czy duplikatów:
+# liczy się tylko zrobiona praca. OD (ISO) to założenie najstarszego
+# rozpatrywanego zgłoszenia: wcześniej nie ma jego aktywności, więc starsze
+# zamknięcia nic nie zmieniają, a bez granicy pobieralibyśmy całą historię
+# repo. `since` filtruje po ostatniej zmianie, a zamknięcie jest zmianą, więc
+# żadne zamknięcie po OD nie odpada.
 closed_completed() {
-  gh api --paginate "repos/$REPO/issues?state=closed&per_page=100" \
+  gh api --paginate "repos/$REPO/issues?state=closed&since=$1&per_page=100" \
     --jq '.[] | select((.pull_request | not) and .state_reason == "completed") | .closed_at' \
     | jq -nR '[inputs]'
 }

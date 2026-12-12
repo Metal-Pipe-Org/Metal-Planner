@@ -98,16 +98,18 @@ jobs:
                   | (any(.labels[]; .name == "external blocked" or .name == "PR in progress")
                      or (.issue_dependencies_summary.blocked_by // 0) > 0
                      or .milestone.state == "open") as $blocked
-                  | "\(.number) \(.sub_issues_summary.total // 0) \($blocked) \(any(.labels[]; .name == "stale"))"' \
+                  | "\(.number) \(.sub_issues_summary.total // 0) \($blocked) \(any(.labels[]; .name == "stale")) \(.created_at)"' \
             > "$RUNNER_TEMP/open.txt"
 
-          # Daty zamknięć jako ukończone — jedna lista na cały bieg.
-          closed_completed > "$RUNNER_TEMP/closed.json"
+          # Daty zamknięć jako ukończone — jedna lista na cały bieg, od
+          # założenia najstarszego zgłoszenia, które rozpatrujemy.
+          closed_completed "$(awk '$3 == "false" { print $5 }' "$RUNNER_TEMP/open.txt" | sort | head -n 1)" \
+            > "$RUNNER_TEMP/closed.json"
 
           # Pętla czyta z fd 3, żeby żadne `gh` w środku nie zjadło jej wejścia.
           # Zgłoszenie i komentarze idą przez pliki, nie argumenty — długi wątek
           # przekroczyłby limit długości argumentu.
-          while read -r n subs blocked labeled <&3; do
+          while read -r n subs blocked labeled _ <&3; do
             if [ "$blocked" = true ]; then
               if [ "$labeled" = true ]; then
                 remove_stale "$n"

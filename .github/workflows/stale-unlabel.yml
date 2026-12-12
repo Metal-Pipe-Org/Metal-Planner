@@ -162,12 +162,12 @@ jobs:
             fi
 
             # Te same progi co bieg dzienny: zgłoszenie mierzy ciszę liczbą
-            # zamkniętych (lista raz na bieg), PR — dniami.
+            # zamkniętych (od jego założenia), PR — dniami.
             if [ "$is_pr" = true ]; then
               action=$(stale_action "$RUNNER_TEMP/issue.json" "$RUNNER_TEMP/timeline.json" \
                 "$MARKER" "$LABEL_STALE" "$DAYS_QUIET" "$DAYS_GRACE")
             else
-              [ -f "$RUNNER_TEMP/closed.json" ] || closed_completed > "$RUNNER_TEMP/closed.json"
+              closed_completed "$(jq -r .created_at "$RUNNER_TEMP/issue.json")" > "$RUNNER_TEMP/closed.json"
               action=$(stale_action "$RUNNER_TEMP/issue.json" "$RUNNER_TEMP/timeline.json" \
                 "$MARKER" "$LABEL_STALE" "$CLOSED_QUIET" "$DAYS_GRACE" "$RUNNER_TEMP/closed.json")
             fi
