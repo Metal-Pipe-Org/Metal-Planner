@@ -1,4 +1,4 @@
-# Ustawienia automatów repo w jednym miejscu (#392): progi czasowe i słowa,
+# Ustawienia automatów repo w jednym miejscu (#392): progi ciszy i słowa,
 # które rozpoznają workflowy. Wczytują go same skrypty z tego katalogu
 # (`source` na ich początku), więc workflow, który robi `source` na stale.sh,
 # refs.sh, guard.sh czy pr-state.sh, dostaje te wartości bez dodatkowego kroku.
@@ -17,9 +17,15 @@
 
 # --- Cisza w zgłoszeniach i PR-ach (stale-issues.yml, stale-prs.yml,
 # stale-unlabel.yml, issue-labels.yml) ---
-# Po tylu dniach ciszy przypomnienie i etykieta…
+# Zgłoszenie: gdy od ostatniej aktywności w nim zamkniemy jako ukończone
+# więcej niż tyle innych zgłoszeń, dostaje etykietę i komunikat. Gdy po
+# komunikacie liczba przekroczy dwa razy tyle, zamyka się — ale najwcześniej
+# DAYS_GRACE dni po komunikacie (#599).
+CLOSED_QUIET=25
+# PR czekający na autora: po tylu dniach ciszy przypomnienie i etykieta.
 DAYS_QUIET=14
-# …a po tylu kolejnych bez odpowiedzi zamknięcie.
+# Gwarantowany czas na odpowiedź po przypomnieniu: PR bez odpowiedzi zamyka
+# się po tylu dniach, zgłoszenie najwcześniej po tylu (patrz CLOSED_QUIET).
 DAYS_GRACE=7
 # PR czekający na recenzję człowieka (LABEL_PR_HUMAN) ma osobny, krótszy próg:
 # po tylu dniach ciszy dostaje etykietę, jednorazowy komentarz z @-oznaczeniem

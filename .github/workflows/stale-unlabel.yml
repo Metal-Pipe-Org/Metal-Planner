@@ -36,8 +36,9 @@ name: "Zgłoszenia i PR-y: zdjęcie stale od razu"
 # issue-labels.yml.
 #
 # Wpisy botów nie uruchamiają nic: biegi dzienne też ich nie liczą jako
-# aktywności (wyjątkiem jest "merged - is it ok?", którą issue-labels.yml
-# nadaje po zdjęciu "PR in progress", gdy "stale" już nie ma). Samo zdjęcie
+# aktywności. Wyjątki to etykiety z issue-labels.yml: przy "PR in progress"
+# (PR z `Closes` albo `Refs`, #599) "stale" zdejmuje on sam, a "merged - is it
+# ok?" nadaje po zdjęciu "PR in progress", gdy "stale" już nie ma. Samo zdjęcie
 # etykiety nie jest wśród wyzwalaczy, więc pętli nie ma. Rodzica z otwartymi
 # pod-zgłoszeniami zostawiamy tak samo jak bieg dzienny.
 #
@@ -160,8 +161,16 @@ jobs:
               continue
             fi
 
-            action=$(stale_action "$RUNNER_TEMP/issue.json" "$RUNNER_TEMP/timeline.json" \
-              "$MARKER" "$LABEL_STALE" "$DAYS_QUIET" "$DAYS_GRACE")
+            # Te same progi co bieg dzienny: zgłoszenie mierzy ciszę liczbą
+            # zamkniętych (lista raz na bieg), PR — dniami.
+            if [ "$is_pr" = true ]; then
+              action=$(stale_action "$RUNNER_TEMP/issue.json" "$RUNNER_TEMP/timeline.json" \
+                "$MARKER" "$LABEL_STALE" "$DAYS_QUIET" "$DAYS_GRACE")
+            else
+              [ -f "$RUNNER_TEMP/closed.json" ] || closed_completed > "$RUNNER_TEMP/closed.json"
+              action=$(stale_action "$RUNNER_TEMP/issue.json" "$RUNNER_TEMP/timeline.json" \
+                "$MARKER" "$LABEL_STALE" "$CLOSED_QUIET" "$DAYS_GRACE" "$RUNNER_TEMP/closed.json")
+            fi
 
             if [ "$action" = unlabel ]; then
               remove_stale "$n"

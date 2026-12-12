@@ -3,11 +3,12 @@ name: "PR-y: przypomnienie i zamykanie po ciszy"
 # Cisza w PR-ze (#445). Co z nią robimy, zależy od tego, czyj jest ruch —
 # mówi to etykieta stanu z pr-state.yml:
 #
-#  • "waiting for author" (także wersje robocze i konflikty) — to samo co
-#    stale-issues.yml: 14 dni bez niczyjego ruchu → komentarz z pytaniem, czy
-#    PR jest nadal potrzebny, etykieta "stale" i ping na Discordzie; kolejne
-#    7 dni ciszy → zamykamy PR (bez merge'a, gałąź zostaje), "stale" zostaje.
-#    Woła autora i przypisanych.
+#  • "waiting for author" (także wersje robocze i konflikty) — DAYS_QUIET
+#    (14) dni bez niczyjego ruchu → komentarz z pytaniem, czy PR jest nadal
+#    potrzebny, etykieta "stale" i ping na Discordzie; kolejne DAYS_GRACE (7)
+#    dni ciszy → zamykamy PR (bez merge'a, gałąź zostaje), "stale" zostaje.
+#    Woła autora i przypisanych. Zgłoszenia mierzą ciszę inaczej — liczbą
+#    zamkniętych zgłoszeń (stale-issues.yml, #599); PR-y zostają przy dniach.
 #  • "waiting for human review" (#427) — po DAYS_REVIEW (3) dniach ciszy PR
 #    dostaje "stale", a poproszeni o recenzję jeden komentarz z @-oznaczeniem
 #    (w chwili nadania etykiety, czyli raz na epizod spóźnienia). Potem przy
@@ -29,8 +30,8 @@ name: "PR-y: przypomnienie i zamykanie po ciszy"
 # i komentarz w kodzie człowieka, commit, force push, „Ready for review”
 # i prośba o recenzję (`last_active` w .github/scripts/stale.sh). Zmiany
 # etykiet stanu, statusy i oceny Claude'a to boty — nie liczą się, bo inaczej
-# pr-state.yml odkładałby przypomnienie w nieskończoność. Progi, znacznik
-# i decyzja są wspólne ze zgłoszeniami.
+# pr-state.yml odkładałby przypomnienie w nieskończoność. Znacznik
+# i decyzja (`stale_action`) są wspólne ze zgłoszeniami, progi nie.
 #
 # Etykietę "stale" zdejmujemy tylko wtedy, gdy jest nasze przypomnienie
 # i ktoś po nim się ruszył albo PR przestał czekać na autora. Zwykle robi to
