@@ -36,20 +36,23 @@ if ('serviceWorker' in navigator) {
 }
 
 /* Przycisk "Zainstaluj" ma sens tylko wtedy, gdy przeglądarka faktycznie
-   proponuje instalację - poza tym oknem jest schowany. */
+   proponuje instalację - poza tym oknem jest schowany (w pasku na szerokim
+   ekranie i w zakładce Więcej na telefonie). */
 const installButton = document.getElementById('install');
+const installButtons = [installButton, document.getElementById('more-install')].filter(Boolean);
+const setInstallShown = shown => { for (const b of installButtons) b.hidden = !shown; };
 let installPrompt = null;
 
 window.addEventListener('beforeinstallprompt', event => {
     event.preventDefault();
     installPrompt = event;
-    if (installButton) installButton.hidden = false;
+    setInstallShown(true);
 });
 
 if (installButton) {
     installButton.addEventListener('click', async () => {
         if (!installPrompt) return;
-        installButton.hidden = true;
+        setInstallShown(false);
         const prompt = installPrompt;
         installPrompt = null;
         prompt.prompt();
@@ -59,7 +62,7 @@ if (installButton) {
 
 window.addEventListener('appinstalled', () => {
     installPrompt = null;
-    if (installButton) installButton.hidden = true;
+    setInstallShown(false);
 });
 
 /* Panel ⚙ - wymuszenie sprawdzenia aktualizacji.

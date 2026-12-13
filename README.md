@@ -24,7 +24,7 @@ i Discord: [CONTRIBUTING.md](CONTRIBUTING.md).
 5. **Jestem w pojeździe.** Zamiast „skąd" podaje się linię, kierunek
    i najbliższy przystanek; każda propozycja mówi, na którym przystanku i za
    ile przystanków wysiąść.
-6. **Rozkłady jazdy** (przycisk ◷, na telefonie zakładka „Rozkład"). Jedno
+6. **Rozkłady jazdy** (przycisk ◷, na telefonie zakładka „Rozkłady"). Jedno
    pole na linię i przystanek. Linia: warianty trasy i lista przystanków na
    mapie. Przystanek: tablica odjazdów z odhaczanymi liniami, podział na
    słupki i pełny rozkład ze słupka, wiersz na godzinę. Przyciski „odjazdy"

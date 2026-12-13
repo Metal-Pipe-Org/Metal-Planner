@@ -102,12 +102,12 @@ def test_godzina_nieruszana_nie_zapisuje_sie_z_trasa(przegladarka, adres):
 
 
 def _rozklady(page):
-    page.click(".tab[data-view=timetable]")
+    page.click(".tab[data-tab=tt]")
     page.wait_for_selector("body.mode-timetable", state="attached")
 
 
 def _trasy(page):
-    page.click(".tab[data-view=list]")
+    page.click(".tab[data-tab=trip]")
     page.wait_for_selector("body:not(.mode-timetable)", state="attached")
 
 
