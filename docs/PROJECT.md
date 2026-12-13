@@ -109,7 +109,7 @@ Od zgłoszenia #364 Polinka nie jest kursem: w wyszukiwaniu jej nie ma, więc ni
   zwykłego wyszukiwania: podróż zaczyna się na tym przystanku, w sekundzie,
   o której pojazd z niego rusza. Dokłada też do gotowych propozycji to, czego
   ten pasażer naprawdę potrzebuje — gdzie wysiąść i za ile to przystanków.
-  Opis niżej.
+  Tu jest też wyszukiwarka pojazdu jednym polem (`search_vehicles`). Opis niżej.
 - **`vehicles.py`** — pozycje autobusów i tramwajów na żywo z kanału MPK
   (`mpk.wroc.pl`), pod warstwę ◉. Tak jak rowery: tylko w pamięci, z krótkim
   cache. Pojazd dostaje kierunek z kursu rozkładu dopasowanego po
@@ -117,7 +117,7 @@ Od zgłoszenia #364 Polinka nie jest kursem: w wyszukiwaniu jej nie ma, więc ni
   i dalszą trasę; gdy ruch przeczy rozkładowi, z dopasowania nic nie zostaje.
 - **`routes.py`** — endpointy: `/` (strona), `/sw.js`, `/healthz`,
   `/api/stops`, `/api/plan`, `/api/flow`, `/api/timetable`, `/api/line`,
-  `/api/onboard`, `/api/stop_board`, `/api/trip`, `/api/vehicles`,
+  `/api/onboard`, `/api/onboard/search`, `/api/stop_board`, `/api/trip`, `/api/vehicles`,
   `/api/cars`, `/api/traficar-zone`, `/api/bikes`, `/api/feedback` (szczegóły w `routes.py`).
 - **`mcp_server.py`** + **`mcp_tools.py`** — `/mcp`, serwer MCP dla Claude'a.
   Transport Streamable HTTP w wersji bezstanowej (każda wiadomość to jeden
@@ -147,11 +147,12 @@ kasuje żaden klik w mapę, tylko przycisk ✕**, żeby przypadkowe kliknięcie
 nie zabrało wyników sprzed chwili.
 
 Nad polami stoi przełącznik **Stoję tutaj / Jestem w pojeździe**. Drugi tryb
-zamienia „skąd" na trzy pola — linia, kierunek i najbliższy przystanek — bo
-pasażer w jadącym autobusie nie stoi w żadnym miejscu, które dałoby się wpisać
-w „skąd" (patrz sekcja „Start z pokładu pojazdu" i `onboard.py`). Każde z nich
-ma PODPIS nad sobą, nie tylko placeholder: ten znika razem z wpisaniem
-wartości, a wtedy „113 / KRZYKI / Wojszyce" to trzy nazwy, o których nie
+zamienia „skąd" na pole „W jakim pojeździe jesteś?" z listą pasujących
+pojazdów, bo pasażer w jadącym autobusie nie stoi w żadnym miejscu, które
+dałoby się wpisać w „skąd" (patrz sekcja „Start z pokładu pojazdu"
+i `onboard.py`). Pod „Wybierz ręcznie" zostają trzy pola — linia, kierunek
+i najbliższy przystanek. Każde z nich ma PODPIS nad sobą, nie tylko
+placeholder: ten znika razem z wpisaniem wartości, a wtedy „113 / KRZYKI / Wojszyce" to trzy nazwy, o których nie
 wiadomo, która jest którą. Podpis dostaje też pole celu — w zwykłym trybie
 mówi to szyna z kropkami, a z pokładu jej nie ma. Znika wtedy
 szyna z kropką startu i ⇅ (nie da się zamienić miejscami pojazdu z celem),
@@ -162,8 +163,8 @@ rzędy panelu, przez które nie widać propozycji; klik rozwija je z zachowanym
 wyborem. W zwiniętej linijce rolę podpisów grają plakietka linii, znaczek
 słupka (ten sam, co przy przystankach na liście podpowiedzi) i słowa
 „w stronę". Zwijamy wyłącznie wybór KOMPLETNY, więc zmiana linii pokazuje pola
-z powrotem sama. Wybór pojazdu nie przeżywa odświeżenia strony — sam
-przełącznik owszem.
+z powrotem sama. Pojazd wybrany z listy wyszukiwarki to od razu komplet.
+Wybór pojazdu nie przeżywa odświeżenia strony — sam przełącznik owszem.
 
 W polu „skąd" siedzi przycisk **◎ — moja lokalizacja** (Geolocation API
 przeglądarki). Pozycja z GPS-a wchodzi tam jako zwykły punkt mapy, nie nazwa
@@ -787,8 +788,9 @@ było czego liczyć".
 Pytanie „skąd" zakłada, że pasażer gdzieś STOI. Siedzący w autobusie nie stoi
 nigdzie — jedzie — i pyta o co innego: nie „czym dojechać", tylko **„gdzie
 wysiąść"**. Przycisk **Jestem w pojeździe** nad polami zamienia więc „skąd" na
-trzy pola: linia, kierunek z czoła pojazdu i przystanek, który ma się przed
-sobą (kierunek i przystanek z list — treść jest skończona i znana, a wpisywanie
+wybór pojazdu (opis niżej, „Wybór pojazdu jednym polem"). Wybór ręczny to trzy
+pola: linia, kierunek z czoła pojazdu i przystanek, który ma się przed sobą
+(kierunek i przystanek z list — treść jest skończona i znana, a wpisywanie
 nazwy w jadącym autobusie to proszenie się o literówkę).
 
 Cała sztuczka jest w jednym zdaniu: **z pokładu podróż zaczyna się na NASTĘPNYM
@@ -860,8 +862,32 @@ w stronę BARTOSZOWICE — najbliższy przystanek Świeradowska o 13:29": pomył
 w kierunku albo przystanku daje przecież wyniki wyglądające równie sensownie,
 tylko dla kogoś innego, więc musi być gdzie sprawdzić, co serwer rozpoznał.
 
-**Pociągi** (zgłoszenie #167) wybiera się w tym samym polu co linię — po
-numerze, bo tylko on stoi na bilecie i tablicy. Podpowiedzi idą z serwera
+**Wybór pojazdu jednym polem** (zgłoszenie #477, `/api/onboard/search`,
+`onboard.search_vehicles`). Jedno pole przyjmuje linię, kierunek i przystanek
+w dowolnej kolejności, bez polskich znaków i z literówkami („16 tarnogaj,
+most"). Wpis czyta się raz (`_read_query`): najpierw linia, potem słowa kierunku,
+z reszty przystanek; słowa nierozpoznane nie zawężają listy. Z tego jednego
+odczytu korzysta lista, opcje fikcyjne i linijka pod polem („linia 16 ·
+kierunek TARNOGAJ · przy: Most Grunwaldzki · w pobliżu Ciebie"), więc linijka
+mówi dokładnie to, czego użyła lista. Lista to kursy jadące teraz według
+rozkładu (w trasie albo ruszające w ciągu 5 min), połączone z pozycjami na
+żywo (`vehicles.py`; potwierdzony kurs ma zieloną kropkę i stoi wyżej).
+Kolejność daje odległość od wpisanego przystanku, a bez niego od pasażera;
+puste pole z lokalizacją to pojazdy w pobliżu. Zawsze liczy się TERAZ, nie
+godzina z formularza, i pozycje na żywo nie są czekane: pierwsze wyszukanie
+bywa samym rozkładem, a lista odświeża się co 15 s. Gdy trafnych wyników jest
+mniej niż dwa, dochodzą wyszarzone **opcje fikcyjne**: wpisana linia w swoim
+kierunku przy jej przystanku najbliższym wpisanemu przystankowi albo
+pasażerowi — wybór takiej opcji to zwykły tryb względny. Dopóki lista wisi
+pod polem, każdy wynik stoi na mapie tym samym kółkiem co w warstwie ◉ (na
+żywo w swojej pozycji, reszta przy przystanku z listy, ze strzałką w stronę
+następnego), a zwykła warstwa pojazdów chowa się na ten czas. Najechanie albo
+strzałki podświetlają kółko, dotknięcie kółka wybiera pojazd. Mapa sama nie
+przesuwa się na wyniki. Wyszukiwarka zna na razie tylko tramwaje i autobusy;
+pociąg wybiera się ręcznie.
+
+**Pociągi** (zgłoszenie #167) wybiera się ręcznie, w tym samym polu co
+linię — po numerze, bo tylko on stoi na bilecie i tablicy. Podpowiedzi idą z serwera
 (`/api/onboard/trains`, `onboard.trains`): wszystkie pociągi wybranego dnia,
 których numer zaczyna się od wpisanych cyfr (od dwóch) — pełna lista to ok.
 7 tys. pozycji, za dużo, żeby jechała w stronie jak lista linii. O rodzaju

@@ -2102,6 +2102,36 @@ body.routes-off #results .notice.loading { display: none; }
     filter: grayscale(0.7);
 }
 
+/* Wyniki wyszukiwarki pojazdu na mapie (#477): to samo kółko co w warstwie
+   pojazdów, opakowane, bo Leaflet trzyma pozycję w transformacji pudełka -
+   powiększa się opakowanie. Na żywo ma zieloną kropkę w rogu (zielony znaku
+   ◉ z listy), opcja fikcyjna wygląda jak pojazd nieaktualny. */
+.ob-pick {
+    position: absolute;
+    inset: 0;
+    transition: transform 0.15s, opacity 0.15s;
+}
+
+.ob-pick.hot { transform: scale(1.4); }
+.ob-pick.dim { opacity: 0.35; }
+
+.ob-pick.live::after {
+    content: '';
+    position: absolute;
+    left: 22px;
+    top: 2px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #2e7d32;
+    border: 1.5px solid #fff;
+}
+
+.ob-pick.fictional .vehicle-arrow {
+    opacity: 0.45;
+    filter: grayscale(0.7) drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff);
+}
+
 /* Kropka „tu jesteś" (#410): niebieska z białą obwódką jak w aplikacjach map. */
 .you-are-here {
     border-radius: 50%;

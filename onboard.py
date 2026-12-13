@@ -41,6 +41,7 @@ import re
 
 import gtfs
 import timetables
+import vehicles
 
 # Jak daleko w przód i wstecz szukamy kursu. Pasażer siedzi w pojeździe, więc
 # następny przystanek jest o minuty, nie o godziny - ale linia nocna potrafi
@@ -477,6 +478,51 @@ def _trip_stop_ids(day, trip):
     return stops
 
 
+def _heading_after(day, stops, stop_id):
+    """Kierunek (stopnie, jak strzałka warstwy pojazdów) od `stop_id` do
+    następnego przystanku na liście `stops`; None na końcu listy."""
+    if stop_id not in stops:
+        return None
+    i = stops.index(stop_id)
+    if i + 1 >= len(stops):
+        return None
+    here, ahead = day.stop_coords.get(stop_id), day.stop_coords.get(stops[i + 1])
+    if not here or not ahead:
+        return None
+    return round(vehicles._bearing(here, ahead))
+
+
+def _course_heading(day, trip, num, mode, headsign, stop_id):
+    """Strzałka pojazdu z rozkładu i opcji fikcyjnej: w stronę następnego
+    przystanku kursu za `stop_id`. Bez znanego kursu - pierwszy kurs linii
+    w tym kierunku, który przez ten przystanek przejeżdża dalej."""
+    if trip is not None:
+        return _heading_after(day, _trip_stop_ids(day, trip), stop_id)
+    key = (_digits(num) if mode == "train" else num.casefold(), mode)
+    wanted = headsign.strip().casefold()
+    for t in _day_index(day)["trips_by_line"].get(key, ()):
+        if day.trip_info[t][1].strip().casefold() != wanted:
+            continue
+        heading = _heading_after(day, _trip_stop_ids(day, t), stop_id)
+        if heading is not None:
+            return heading
+    return None
+
+
+def _map_spot(day, c):
+    """Gdzie i w którą stronę wynik stoi na mapie (#477): pojazd na żywo
+    w swojej pozycji ze swoją strzałką, pozostałe przy przystanku z listy,
+    ze strzałką w stronę następnego przystanku."""
+    if c["live"]:
+        lat, lon = c["lat"], c["lon"]
+    else:
+        lat, lon = day.stop_coords.get(c["stop"], (None, None))
+    heading = c.get("heading")
+    if heading is None:
+        heading = _course_heading(day, c.get("trip"), c["num"], c["mode"], c["headsign"], c["stop"])
+    return {"lat": lat, "lon": lon, "heading": heading}
+
+
 def _active_trips(day, now_sec, trains=True):
     """Kursy z rozkładu jadące teraz (w trasie albo ruszające za chwilę)."""
     lo = bisect_left(day.dep_times, now_sec - LONGEST_HOP_SEC)
@@ -517,6 +563,7 @@ def _active_trips(day, now_sec, trains=True):
             "lat": pos[0] if pos else None,
             "lon": pos[1] if pos else None,
             "eta_sec": eta_sec,
+            "heading": None,
             "live": False,
             "fictional": False,
         })
@@ -683,6 +730,7 @@ def _merge_live(day, candidates, live_vehicles):
             matched_trips.add(best_c["trip"])
             best_c["live"] = True
             best_c["lat"], best_c["lon"] = v_lat, v_lon
+            best_c["heading"] = v.get("heading")
             stops = _trip_stop_ids(day, best_c["trip"])
             if stops:
                 chosen = None
@@ -733,6 +781,7 @@ def _merge_live(day, candidates, live_vehicles):
                         "lat": v_lat,
                         "lon": v_lon,
                         "eta_sec": 0,
+                        "heading": v.get("heading"),
                         "live": True,
                         "fictional": False,
                     })
@@ -1086,6 +1135,8 @@ def _build_fictional_options(day, reading, ref_point, existing_keys):
             "live": False,
             "fictional": True,
             "distance_m": round(dist_m) if dist_m is not None else None,
+            **_map_spot(day, {"live": False, "num": num, "mode": mode,
+                              "headsign": hs, "stop": stop_id}),
         })
     return out
 
@@ -1111,13 +1162,15 @@ def _parsed_line(query, reading, near_me):
     }
 
 
-def _search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
-                     live_vehicles=None, trains=True, limit=SEARCH_LIMIT):
+def search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
+                    live_vehicles=None, trains=True, limit=SEARCH_LIMIT):
+    """Wyszukiwanie pojazdu, w którym siedzi pasażer (#477): pasujące
+    pojazdy i słownik `parsed` pod linijkę „co rozpoznało” (#477 pkt 3)."""
     query = (query or "").strip()
     user_point = (lat, lon) if lat is not None and lon is not None else None
 
     if not query and user_point is None:
-        return [], None
+        return {"vehicles": [], "parsed": None}
 
     candidates = _active_trips(day, now_sec, trains=trains)
     candidates = _merge_live(day, candidates, live_vehicles)
@@ -1126,7 +1179,7 @@ def _search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
     stop_point = reading["stop_point"]
     if query and not (reading["line_token"] or reading["train_digits"]
                       or reading["headsign"] or stop_point):
-        return [], _parsed_line(query, reading, False)
+        return {"vehicles": [], "parsed": _parsed_line(query, reading, False)}
 
     # Wpisany przystanek wygrywa z lokalizacją: według niego układa się
     # lista i przy nim stają opcje fikcyjne.
@@ -1178,6 +1231,7 @@ def _search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
             "live": c["live"],
             "fictional": False,
             "distance_m": round(dist_m) if dist_m is not None else None,
+            **_map_spot(day, c),
         })
         if len(results) >= limit:
             break
@@ -1194,25 +1248,4 @@ def _search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
     # Lokalizacja pasażera działa tylko wtedy, gdy wpis nie ma przystanku:
     # wtedy według niej ułożona jest lista i postawione opcje fikcyjne.
     near_me = user_point is not None and stop_point is None and bool(results)
-    return results, _parsed_line(query, reading, near_me)
-
-
-def search_vehicles(day, query="", now_sec=0, lat=None, lon=None,
-                    live_vehicles=None, trains=True, limit=SEARCH_LIMIT):
-    """Wyszukiwanie pojazdu, w którym siedzi pasażer (#477)."""
-    results, _meta = _search_vehicles(
-        day, query=query, now_sec=now_sec, lat=lat, lon=lon,
-        live_vehicles=live_vehicles, trains=trains, limit=limit,
-    )
-    return results
-
-
-def search_vehicles_meta(day, query="", now_sec=0, lat=None, lon=None,
-                         live_vehicles=None, trains=True, limit=SEARCH_LIMIT):
-    """Jak search_vehicles, ale zwraca też słownik `parsed` pod linijkę
-    „co rozpoznało” (#477 pkt 3)."""
-    results, meta = _search_vehicles(
-        day, query=query, now_sec=now_sec, lat=lat, lon=lon,
-        live_vehicles=live_vehicles, trains=trains, limit=limit,
-    )
-    return {"vehicles": results, "parsed": meta}
+    return {"vehicles": results, "parsed": _parsed_line(query, reading, near_me)}
