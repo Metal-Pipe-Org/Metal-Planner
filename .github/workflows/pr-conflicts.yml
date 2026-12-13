@@ -16,21 +16,26 @@ name: "PR-y: nowy konflikt z bazą — ping i wersja robocza"
 # a wyjście z niej uruchamia ponowną ocenę Claude'a. PR otwarty od razu
 # w konflikcie, którego ten bieg nie zobaczy, przestawia pr-drafts.yml.
 #
-# Ta sama droga dla PR-ów w stosie (#418): bazą piętra jest gałąź PR-a pod
-# nim, więc konflikt powstaje też przy pushu do niższego piętra. Wtedy
-# sprawdzamy PR-y, których bazą jest właśnie ta gałąź.
+# Ta sama droga dla PR-ów w stosie (#418, #571): bazą piętra jest gałąź PR-a
+# pod nim, więc konflikt powstaje przy pushu do niższego piętra albo przy
+# przestawieniu bazy PR-a — m.in. gdy GitHub sam przestawi bazę wyższego piętra
+# na `main` po scaleniu niższego (`automatic_base_change_succeeded`, zdarzenie
+# `edited` z wypełnionym `changes.base.ref.from`). Bieg po pushu do `main` nie
+# łapie takiego PR-a: w chwili scalenia jego bazą jest jeszcze niższe piętro,
+# a przejście w konflikt zachodzi między starą bazą piętra a nowym `main`.
 #
-# Push do niższego piętra łapiemy jako `synchronize` jego PR-a
-# (`pull_request_target`), a nie jako `push` do dowolnej gałęzi. `push`
+# Push do niższego piętra i zmianę bazy łapiemy przez `pull_request_target`
+# (`synchronize` i `edited`), a nie jako `push` do dowolnej gałęzi. `push`
 # bierze workflow z wypchniętej gałęzi — z cudzej pracy w toku albo ze
 # starej kopii sprzed tej zmiany — a ten bieg ma sekret webhooka Discorda
 # i token z zapisem do PR-ów. `pull_request_target` zawsze bierze workflow
 # z `main`, tak jak `push` do `main`. Cena: push do gałęzi, która jest bazą
 # PR-a, a sama nie ma otwartego PR-a, przechodzi bez sprawdzenia. W stosie
 # każde piętro ma swój PR, więc to nie nasz przypadek; GitHub i tak pokazuje
-# konflikt na stronie PR-a. Gałąź z forka nie bywa bazą PR-a w tym repo,
-# a jej nazwa mogłaby się pokryć z naszą — PR-y z forków pomijamy, tak samo
-# PR wydaniowy (`main` -> `stable`), którego pushe łapie gałąź `push`.
+# konflikt na stronie PR-a. Przy `synchronize` pomijamy PR-y z forków (ich
+# gałąź nie bywa bazą PR-a w tym repo) i PR wydaniowy (`main` -> `stable`).
+# Przy `edited` sprawdzamy tylko otwarte PR-y, którym naprawdę zmieniła się
+# baza (nie edycję tytułu ani opisu) i nowa baza nie jest `stable`.
 # Bieg, który nie znalazł nikogo nad pushem, kończy się sukcesem i budzi
 # pełne przeliczenie w pr-state.yml, jak bieg pr-drafts.yml po pushu do
 # gotowego PR-a. To kilka wywołań API na otwarty PR, więc tego nie
@@ -42,7 +47,7 @@ on:
   push:
     branches: [main]
   pull_request_target:
-    types: [synchronize]
+    types: [synchronize, edited]
 
 permissions:
   # Zdjęcie próśb o recenzję.
@@ -68,14 +73,19 @@ jobs:
     if: >-
       github.repository == 'Metal-Pipe-Org/Metal-Planner'
       && (github.event_name == 'push'
-          || (github.event.pull_request.head.repo.full_name == github.repository
+          || (github.event.action == 'synchronize'
+              && github.event.pull_request.head.repo.full_name == github.repository
               && github.event.pull_request.head.ref != 'main'
-              && github.event.pull_request.head.ref != 'stable'))
-    # Dwa pushe do tej samej bazy chwilę po sobie: każdy bieg ocenia tylko
-    # swój push, więc nie pingują podwójnie, ale po kolei wiadomości idą
-    # w kolejności pushy. Różne bazy nie mają na siebie czekać.
+              && github.event.pull_request.head.ref != 'stable')
+          || (github.event.action == 'edited'
+              && github.event.changes.base.ref.from != null
+              && github.event.pull_request.state == 'open'
+              && github.event.pull_request.base.ref != 'stable'))
+    # Dwa pushe do tej samej bazy (albo push i przestawienie bazy na nią) chwilę
+    # po sobie: po kolei, żeby wiadomości szły w kolejności zdarzeń. Różne bazy
+    # nie mają na siebie czekać.
     concurrency:
-      group: pr-conflicts-${{ github.event.pull_request.head.ref || 'main' }}
+      group: pr-conflicts-${{ github.event.action == 'edited' && github.event.pull_request.base.ref || github.event.pull_request.head.ref || 'main' }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -83,14 +93,17 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
-      # Gałąź, która właśnie dostała push: `main` albo gałąź PR-a, który
-      # zsynchronizowano. Nazwa to tekst od ludzi — do basha tylko przez env.
-      BASE: ${{ github.event.pull_request.head.ref || 'main' }}
+      # Gałąź, która właśnie dostała push (`main` albo gałąź PR-a przy
+      # `synchronize`), albo nowa baza PR-a przy `edited`. Nazwa to tekst
+      # od ludzi — do basha tylko przez env.
+      BASE: ${{ github.event.action == 'edited' && github.event.pull_request.base.ref || github.event.pull_request.head.ref || 'main' }}
+      ONLY_PR: ${{ github.event.action == 'edited' && github.event.pull_request.number || '' }}
 
     steps:
       # Większość pushy do PR-ów nie ma nikogo nad sobą — wtedy kończymy,
-      # zanim pobierzemy całą historię.
+      # zanim pobierzemy całą historię. Przy `edited` sprawdzamy wprost ten PR.
       - name: Czy jakiś PR stoi na tej gałęzi
+        if: github.event.action != 'edited'
         id: any
         run: |
           set -euo pipefail
@@ -107,7 +120,7 @@ jobs:
       # `merge-tree` czyta same obiekty. Repo jest publiczne, więc głowy PR-ów
       # i bazę skrypt dociąga bez zapisanego tokena.
       - name: Pobierz skrypty i historię main
-        if: steps.any.outputs.go == 'true'
+        if: github.event.action == 'edited' || steps.any.outputs.go == 'true'
         uses: actions/checkout@v6
         with:
           ref: main
@@ -117,16 +130,17 @@ jobs:
           persist-credentials: false
 
       - name: Pinguj o nowe konflikty
-        if: steps.any.outputs.go == 'true'
+        if: github.event.action == 'edited' || steps.any.outputs.go == 'true'
         # Prośby zdejmujemy i komentujemy naszym tokenem, a takich zdarzeń
         # GitHub nie przekazuje do discord.yml — na Discorda wysyłamy stąd.
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           DISCORD_IDS: ${{ vars.DISCORD_IDS || '{}' }}
           # Przy `pull_request_target` `github.sha` to `main`, nie push —
-          # czubek piętra po pushu niesie `after`.
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.event.after || github.sha }}
+          # czubek piętra po pushu niesie `after`, a przy zmianie bazy nową
+          # i starą bazę niosą `pull_request.base.sha` i `changes.base.sha.from`.
+          BEFORE: ${{ github.event.changes.base.sha.from || github.event.before }}
+          AFTER: ${{ github.event.action == 'edited' && github.event.pull_request.base.sha || github.event.after || github.sha }}
           GIT_REPO: .discord
         run: |
           set -euo pipefail
