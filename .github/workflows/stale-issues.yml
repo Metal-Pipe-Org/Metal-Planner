@@ -101,10 +101,9 @@ jobs:
                   | "\(.number) \(.sub_issues_summary.total // 0) \($blocked) \(any(.labels[]; .name == "stale")) \(.created_at)"' \
             > "$RUNNER_TEMP/open.txt"
 
-          # Daty zamknięć jako ukończone — jedna lista na cały bieg, od
-          # założenia najstarszego zgłoszenia, które rozpatrujemy.
-          closed_completed "$(awk '$3 == "false" { print $5 }' "$RUNNER_TEMP/open.txt" | sort | head -n 1)" \
-            > "$RUNNER_TEMP/closed.json"
+          # Granica listy zamknięć: założenie najstarszego zgłoszenia, które
+          # rozpatrujemy.
+          oldest=$(awk '$3 == "false" { print $5 }' "$RUNNER_TEMP/open.txt" | sort | head -n 1)
 
           # Pętla czyta z fd 3, żeby żadne `gh` w środku nie zjadło jej wejścia.
           # Zgłoszenie i komentarze idą przez pliki, nie argumenty — długi wątek
@@ -129,6 +128,11 @@ jobs:
             gh api "repos/$REPO/issues/$n" > "$RUNNER_TEMP/issue.json"
             gh api --paginate "repos/$REPO/issues/$n/timeline?per_page=100" --jq '.[]' \
               | jq -s . > "$RUNNER_TEMP/timeline.json"
+
+            # Daty zamknięć jako ukończone — jedna lista na cały bieg, pobrana
+            # przy pierwszym rozpatrywanym zgłoszeniu: gdy wszystkie są
+            # zablokowane, granicy nie ma i API odrzuciłoby puste `since`.
+            [ -f "$RUNNER_TEMP/closed.json" ] || closed_completed "$oldest" > "$RUNNER_TEMP/closed.json"
 
             # Jedna decyzja na zgłoszenie: ping / close / unlabel / nic.
             action=$(stale_action "$RUNNER_TEMP/issue.json" "$RUNNER_TEMP/timeline.json" \
