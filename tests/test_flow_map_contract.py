@@ -607,5 +607,4 @@ def test_the_headline_departure_is_the_latest_one(install_day):
     wynik = flow.plan_flow("Start", "Cel", when=WHEN)
 
     assert wynik["starts_sec"] == 600
-    assert wynik["ride_sec"] == 600          # 600 -> 1200, bez czekania
     assert wynik["best_sec"] == 1200         # "za ile" dalej od pytania

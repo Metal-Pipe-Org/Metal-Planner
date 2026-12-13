@@ -1056,13 +1056,13 @@ DEFAULT_CAR_HORIZON_H = 3
 # już nikogo nie dowiezie.
 DEPARTED_SLACK_SEC = 10 * 60
 MIN_MAP_CARS = 1
-MAX_MAP_CARS = 30            # sufit suwaka pod zębatką - pilnowany tutaj
+MAX_MAP_CARS = 30            # sufit parametru `car_count` - pilnowany tutaj
 
 # Ile przejazdów rowerem mapa pokazuje (punkt 16, patrz bikes.map_places) -
-# ta sama reguła co przy autach, osobny suwak.
+# ta sama reguła co przy autach, osobny parametr.
 DEFAULT_MAP_BIKES = 3
 MIN_MAP_BIKES = 1
-MAX_MAP_BIKES = 30           # sufit suwaka pod zębatką - pilnowany tutaj
+MAX_MAP_BIKES = 30           # sufit parametru `bike_count` - pilnowany tutaj
 
 # Założenia roweru pod zębatką (zgłoszenie #151): prędkość W LINII PROSTEJ
 # (dziś bikes.MAP_RIDE_MPS, 10 km/h) i stały narzut przejazdu (dziś
@@ -2439,13 +2439,12 @@ def plan_flow_stages(start_query, end_query, when=None,
     (_extract_transfer_graph + _enumerate_journeys), więc lista nigdy nie
     pokaże przesiadki, której nie ma na mapie, i zmienia się razem z mapą.
 
-    car_count to ile aut car-sharingu pokazać przy mapie (suwak pod zębatką,
-    patrz DEFAULT_MAP_CARS i traficar.map_skyband). bike_count - to samo dla
-    przejazdów rowerem (osobny
-    suwak, patrz DEFAULT_MAP_BIKES i bikes.map_places). car_vans - czy
-    pokazać też dostawczaki, wybierane osobno od osobówek.
-    walking - False: bez chodzenia pieszo (patrz gtfs.without_walking), tylko
-    z przełącznika "Chodzenie pieszo" w ⚙ → Eksperymenty.
+    car_count to ile aut car-sharingu pokazać przy mapie (patrz
+    DEFAULT_MAP_CARS i traficar.map_skyband). bike_count - to samo dla
+    przejazdów rowerem (patrz DEFAULT_MAP_BIKES i bikes.map_places).
+    car_vans - czy pokazać też dostawczaki, wybierane osobno od osobówek.
+    walking - False: bez chodzenia pieszo (patrz gtfs.without_walking); front
+    tego nie wysyła, używa tego serwer MCP.
     scheme_extra - ile dodatkowych najszybszych tras z przejściem pieszo
     w środku dorzucić do schematu (ustawienie deweloperskie, patrz
     _scheme_pairs).
@@ -2752,9 +2751,6 @@ def plan_flow_stages(start_query, end_query, when=None,
             # Kiedy ta trasa RUSZA - czekanie ma być widoczne, nie schowane
             # (punkt 13).
             "starts": _fmt_time(best_dep),
-            # Sama jazda, od odjazdu pierwszego pojazdu do celu - bez czekania,
-            # które siedzi w `best_sec`. Pasek dopisuje ją tylko na życzenie.
-            "ride_sec": best_arr - best_dep,
             # Tryb „być na": godzina, na którą pasażer chce być w celu.
             **({"arrive_by": _fmt_time(arrive_sec)} if arrive_sec is not None else {}),
         }

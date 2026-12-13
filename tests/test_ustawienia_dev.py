@@ -13,16 +13,11 @@ from flask import Flask, render_template
 
 ROOT = Path(__file__).resolve().parent.parent
 
-DEV_ROWS = {"car-count", "bike-count", "time-hover", "time-ends",
-            "time-chips", "time-ride", "dot-center", "dot-rows", "names-zoom",
-            "tip-cursor", "tip-panel", "walk-time", "bike-rides", "car-times",
-            "zone-button", "debug-why", "dot-size",
-            "look-weight", "look-dim", "look-label-step", "look-label-size",
-            "look-label-op", "look-dump", "siechnice-file", "dev-access", "pushward", "pushward-link", "sw-check",
-            "transfer-gain", "onboard-slack", "location-refresh", "stats",
-            "order-limit", "walking", "headline-map-range",
+DEV_ROWS = {"names-zoom", "walk-time", "zone-button", "siechnice-file", "dev-access",
+            "pushward", "pushward-link", "transfer-gain", "onboard-slack",
+            "location-refresh", "stats", "order-limit",
             "vehicles-direction", "vehicles-stats", "server-logs"}
-USER_ROWS = {"time-show-headline", "tt-past", "car-vans", "cars-horizon", "walk-pace",
+USER_ROWS = {"tt-past", "car-vans", "cars-horizon", "walk-pace",
              "bike-kmh", "bike-overhead", "car-kmh", "car-overhead",
              "bikes-merged", "no-pull-refresh", "start-mode-switch",
              "routes-on", "via-open", "sound-level", "line-colors", "scheme-on",

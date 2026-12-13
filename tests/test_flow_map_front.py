@@ -207,22 +207,7 @@ def test_time_never_goes_backwards_along_a_piece(front):
     _check(front, "p10_godzina_rosnie_wzdluz_linii")
 
 
-def test_the_time_dot_sits_on_the_line(front):
-    """Kropka pokazuje punkt, którego dotyczy godzina - i leży na narysowanej
-    linii, a nie obok niej."""
-    _check(front, "p10_kropka_lezy_na_linii")
-
-
 # ------------------------------------------------------- regresja UI --------
-
-def test_a_dev_toggle_actually_changes_the_drawing(front):
-    """Regresja, której do 2026-08-27 nie dało się w ogóle sprawdzić (brak
-    node, AppleScript do żywej karty przeglądarki kończył się timeoutem):
-    czy przełącznik w Ustawieniach Developerskich zmienia rysunek. Godzina pod
-    numerkiem powiększa grupkę w OBU wymiarach - i musi wejść do pomiaru
-    kolizji, inaczej grupki zaczęłyby na siebie wchodzić."""
-    _check(front, "przelacznik_czasu_zmienia_grupki")
-
 
 # ------------------------------------------- tablica odjazdów przesiadki -
 
@@ -315,16 +300,10 @@ def test_the_bubble_lists_only_what_the_map_offers_here(front):
     _check(front, "tablica_tylko_to_co_mapa_oferuje")
 
 
-def test_row_count_is_a_panel_setting(front):
-    """Ile odjazdów pokazuje dymek, ustawia się suwakiem w panelu - tam, gdzie
-    widać mapę, którą dymek zasłania. Sufit obowiązuje też wartość wracającą
-    z pamięci przeglądarki, bo tam może leżeć cokolwiek."""
-    _check(front, "liczba_wierszy_to_ustawienie")
-
-
-def test_the_slider_actually_trims_the_table(front):
-    """Suwak ma przycinać tablicę, a nie tylko zmieniać liczbę w ustawieniach."""
-    _check(front, "suwak_przycina_tablice")
+def test_the_table_has_a_row_ceiling(front):
+    """Dymek z tablicą ma sufit wierszy: dłuższa lista zasłaniałaby mapę,
+    o którą się pyta."""
+    _check(front, "tablica_ma_sufit_wierszy")
 
 
 def test_a_route_that_starts_much_later_says_so(front):
@@ -336,9 +315,8 @@ def test_a_route_that_starts_much_later_says_so(front):
 
 def test_the_headline_says_when_to_leave(front):
     """Pasek nad mapą mówi, o której wyjechać i o której się dojedzie
-    najszybszą trasą, oraz od kiedy do kiedy sięga mapa. Sam czas jazdy
-    dopisuje dopiero ustawienie. "Za ile tam będziesz" jest w dymku godzin,
-    a każdy widoczny kawałek paska ma swój dymek."""
+    najszybszą trasą. "Za ile tam będziesz" jest w dymku godzin, a każdy
+    widoczny kawałek paska ma swój dymek."""
     _check(front, "pasek_mowi_kiedy_wyjechac")
 
 
@@ -445,12 +423,11 @@ def test_the_board_mixes_arrivals_into_the_departures_by_time(front):
     _check(front, "tablica_miesza_przyjazdy_z_odjazdami")
 
 
-def test_the_node_dot_stands_where_the_switch_says(front):
-    """Węzeł to jedno miejsce o kilku słupkach: kropka stoi albo na peronie,
-    z którego wzięta jest godzina, albo pośrodku wszystkich słupków. Obie
-    liczby liczy planner (_place_center), front tylko wybiera - a odpowiedź
+def test_the_node_dot_stands_in_the_middle_of_the_place(front):
+    """Węzeł to jedno miejsce o kilku słupkach: kropka stoi pośrodku
+    wszystkich słupków. Środek liczy planner (_place_center), a odpowiedź
     sprzed tej zmiany, bez `clat`, ma dalej działać po staremu."""
-    _check(front, "kropka_peron_albo_srodek")
+    _check(front, "kropka_stoi_na_srodku_miejsca")
 
 
 def test_the_start_dot_is_known_even_when_not_marked(front):
@@ -590,13 +567,6 @@ def test_vans_are_a_switch_sent_to_the_server(front):
     """Dostawczaki to przełącznik pod zębatką, domyślnie zgaszony - jego stan
     idzie w zapytaniu, bo osobny wybór dostawczaków robi serwer."""
     _check(front, "auta_dostawczaki_leca_do_serwera")
-
-
-def test_debug_says_why_a_bike_or_car_is_on_the_map(front):
-    """Podgląd pod zębatką (Debug): przy zapalonym przełączniku dymek roweru
-    i auta mówi, w czym są najlepsze i co je bije; zgaszony niczego nie
-    dokłada."""
-    _check(front, "debug_mowi_dlaczego")
 
 
 def test_relative_mode_notice_says_what_is_off(front):

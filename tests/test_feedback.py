@@ -43,7 +43,7 @@ def test_poprawne_zgloszenie_wysyla_tytul_i_opis_w_details(klient, github):
         "user_agent": "Mozilla/5.0 TestBrowser",
         "screen": "390×844",
         "url": "https://metal.sze.one/?from=Katedra&to=Wojszyce&time=8:00",
-        "changed_settings": {"walk-time": True, "dot-size": 8},
+        "changed_settings": {"walk-time": True, "names-zoom": 16},
     })
 
     assert odp.status_code == 201
@@ -63,7 +63,7 @@ def test_poprawne_zgloszenie_wysyla_tytul_i_opis_w_details(klient, github):
     assert "**Ekran:** 390×844" in issue["body"]
     assert "**Adres:** https://metal.sze.one/?from=Katedra&to=Wojszyce&time=8:00" in issue["body"]
     assert "`walk-time=tak`" in issue["body"]
-    assert "`dot-size=8`" in issue["body"]
+    assert "`names-zoom=16`" in issue["body"]
 
 
 def test_dluga_pierwsza_linia_ucina_tytul_z_wielokropkiem(klient, github):

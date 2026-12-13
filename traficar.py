@@ -425,26 +425,6 @@ def _beats(one, other):
     return one != other and all(o <= m for o, m in zip(one, other))
 
 
-# Nazwy trzech liczb z _shown_as - do podglądu "dlaczego to auto" (Debug).
-WHY_CRITERIA = ("najwcześniej przy aucie", "najwięcej z Ogarniam",
-                "najwcześniej w celu (szacunek)")
-
-
-def _why(car, shown, pool):
-    """Dlaczego auto przeszło wybór - dla podglądu pod zębatką (Debug): w czym
-    jest najlepsze, ile aut je bije (jego poziom: 0 = nie bije go nic)
-    i które - najwyżej trzy."""
-    mine = _shown_as(car)
-    beaten_by = [other for other, theirs in zip(pool, shown) if _beats(theirs, mine)]
-    return {
-        "records": [name for k, name in enumerate(WHY_CRITERIA)
-                    if mine[k] == min(theirs[k] for theirs in shown)],
-        "beaten": len(beaten_by),
-        "beaten_by": [other["plate"] for other in beaten_by[:3]],
-        "of": len(pool),
-    }
-
-
 def map_skyband(cars, limit):
     """Które z aut w zasięgu mapy pokazać (punkt 15): k-skyband.
 
@@ -467,8 +447,6 @@ def map_skyband(cars, limit):
     else:
         level = sorted(beaten_by)[limit - 1]
         chosen = [car for car, beaten in zip(cars, beaten_by) if beaten <= level]
-    for car in chosen:
-        car["why"] = _why(car, shown, cars)
     return chosen
 
 

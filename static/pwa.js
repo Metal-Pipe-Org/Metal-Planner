@@ -62,24 +62,8 @@ window.addEventListener('appinstalled', () => {
     if (installButton) installButton.hidden = true;
 });
 
-/* Panel ⚙ - wymuszenie sprawdzenia aktualizacji.
-
-   Aktualizacja wchodzi sama przy wejściu na stronę. Tutaj można ją wymusić
-   od ręki i - co ważniejsze - zobaczyć, że coś jest nie tak: jeśli serwer
-   wydaje inną wersję niż ta, na której chodzi aplikacja, a mimo wymuszenia
-   nie ma aktualizacji, to znaczy, że /sw.js jest gdzieś po drodze
-   cache'owany i użytkownicy zostają na starym froncie. Bez tej diagnostyki
-   taka awaria jest niewidoczna. */
-
+/* Wersja workera, który obsługuje tę stronę - trafia do zgłoszenia feedbacku. */
 const swVersionEl = document.getElementById('sw-version');
-const swStatusEl = document.getElementById('sw-status');
-const swCheckButton = document.getElementById('sw-check');
-
-function setSwStatus(text, state) {
-    if (!swStatusEl) return;
-    swStatusEl.textContent = text;
-    swStatusEl.className = state ? `field-hint ${state}` : 'field-hint';
-}
 
 /** Wersja wkompilowana w workera, który obsługuje tę stronę. */
 function runningVersion() {
@@ -89,7 +73,7 @@ function runningVersion() {
     return new Promise(resolve => {
         const channel = new MessageChannel();
         // Worker mógł zostać ubity albo być starą wersją bez tej obsługi -
-        // czekanie w nieskończoność zawiesiłoby przycisk.
+        // czekanie w nieskończoność zawiesiłoby zgłoszenie.
         const timer = setTimeout(() => resolve(null), 2000);
         channel.port1.onmessage = event => {
             clearTimeout(timer);
@@ -99,57 +83,6 @@ function runningVersion() {
     });
 }
 
-/** Wersja, którą serwer wydaje w tej chwili - prosto z sieci. */
-async function servedVersion() {
-    const response = await fetch('/sw.js', {cache: 'no-store'});
-    const match = (await response.text()).match(/VERSION = '([^']+)'/);
-    return match && match[1];
-}
-
-async function checkForUpdate() {
-    if (!('serviceWorker' in navigator)) {
-        setSwStatus('Ta przeglądarka nie obsługuje service workerów.', 'bad');
-        return;
-    }
-
-    const registration = await navigator.serviceWorker.getRegistration();
-    if (!registration || !navigator.serviceWorker.controller) {
-        setSwStatus('Worker jeszcze nie przejął strony — przeładuj i spróbuj ponownie.', 'warn');
-        return;
-    }
-
-    const [running, served] = await Promise.all([runningVersion(), servedVersion()]);
-    if (swVersionEl && running) swVersionEl.textContent = running;
-
-    await registration.update();
-
-    if (registration.installing || registration.waiting) {
-        setSwStatus(`Jest nowa wersja (${served}) — instaluje się, wejdzie po odświeżeniu strony.`, 'ok');
-    } else if (served && running && served !== running) {
-        setSwStatus(
-            `Coś jest nie tak: serwer wydaje ${served}, a aplikacja chodzi na ${running} `
-            + 'i mimo wymuszenia nie widzi aktualizacji. Najczęściej znaczy to, że /sw.js '
-            + 'jest cache\'owany po drodze (proxy, CDN, nagłówki) — użytkownicy zostają '
-            + 'wtedy na starym froncie.', 'bad');
-    } else {
-        setSwStatus(`Wszystko aktualne (${running}).`, 'ok');
-    }
-}
-
-if (swCheckButton) {
-    swCheckButton.addEventListener('click', async () => {
-        swCheckButton.disabled = true;
-        setSwStatus('Sprawdzam…');
-        try {
-            await checkForUpdate();
-        } catch (err) {
-            setSwStatus(`Nie udało się sprawdzić: ${err.message}`, 'bad');
-        }
-        swCheckButton.disabled = false;
-    });
-}
-
-// Wersję pokazujemy od razu po wejściu - bez klikania widać, co jest w środku.
 if ('serviceWorker' in navigator && swVersionEl) {
     navigator.serviceWorker.ready
         .then(runningVersion)

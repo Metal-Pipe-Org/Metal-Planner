@@ -2,12 +2,6 @@
   "$schema": "settings.schema.json",
   "settings": [
     {
-      "id": "time-show-headline",
-      "name": "Pasek nad mapą z czasem podróży",
-      "tags": ["Mapa", "Czas"],
-      "obsolete": "2026-11-15"
-    },
-    {
       "id": "scheme-on",
       "name": "Schemat obok mapy",
       "tags": ["Mapa", "Schemat"]
@@ -87,67 +81,6 @@
       "tags": ["Propozycje tras", "Przystanki"]
     },
     {
-      "id": "car-count",
-      "name": "Ile aut Traficara",
-      "description": "Auta, których nic nie bije godziną przy aucie ani kwotą z „Ogarniam”, są zawsze. Suwak dokłada kolejne, coraz słabsze, aż uzbiera się tyle.",
-      "tags": ["Traficar"],
-      "dev": true,
-      "obsolete": "2026-11-27"
-    },
-    {
-      "id": "bike-count",
-      "name": "Ile stacji z rowerem",
-      "description": "Stacje, których żadna inna nie bije godziną przy rowerze, godziną w celu ani liczbą pojazdów, są zawsze. Suwak dokłada kolejne.",
-      "tags": ["Rower"],
-      "dev": true,
-      "obsolete": "2026-11-27"
-    },
-    {
-      "id": "time-hover",
-      "name": "Godzina w punkcie pod kursorem",
-      "description": "Godzina, o której pojazd jest pod kursorem, a pod nią przyjazd do celu, jeśli jedzie się dalej stąd.",
-      "tags": ["Czas", "Mapa"],
-      "dev": true,
-      "obsolete": "2026-11-17"
-    },
-    {
-      "id": "time-ends",
-      "name": "…z kropką dokładnie w tym punkcie",
-      "tags": ["Czas", "Mapa"],
-      "dev": true,
-      "obsolete": "2026-11-15"
-    },
-    {
-      "id": "time-chips",
-      "name": "Godzina pod numerkiem w grupce",
-      "tags": ["Czas", "Mapa"],
-      "dev": true,
-      "obsolete": "2026-11-15"
-    },
-    {
-      "id": "time-ride",
-      "name": "Sam czas jazdy w pasku nad mapą",
-      "description": "Czas jazdy liczy się od wejścia do pierwszego pojazdu, bez czekania na niego.",
-      "tags": ["Czas", "Mapa"],
-      "dev": true,
-      "obsolete": "2026-11-27"
-    },
-    {
-      "id": "dot-center",
-      "name": "Kropka w środku wszystkich słupków",
-      "description": "Kropka stoi pośrodku wszystkich słupków miejsca zamiast na peronie, z którego wzięta jest godzina.",
-      "tags": ["Przystanki", "Mapa"],
-      "dev": true,
-      "obsolete": "2026-11-27"
-    },
-    {
-      "id": "dot-rows",
-      "name": "Ile odjazdów w tablicy",
-      "tags": ["Przystanki"],
-      "dev": true,
-      "obsolete": "2026-11-15"
-    },
-    {
       "id": "names-zoom",
       "name": "Nazwy przystanków od przybliżenia",
       "description": "Przy narysowanej trasie podpisuje tylko przystanki jej linii, bez trasy - wszystkie w kadrze. 19 to najbliżej, jak się da.",
@@ -155,49 +88,11 @@
       "dev": true
     },
     {
-      "id": "tip-cursor",
-      "name": "Dymek przy kursorze",
-      "tags": ["Przystanki"],
-      "dev": true,
-      "obsolete": "2026-11-27"
-    },
-    {
-      "id": "tip-panel",
-      "name": "Okienko w rogu ekranu",
-      "description": "Okienko zostaje do zamknięcia. Można włączyć dymek, okienko, oba albo żadne.",
-      "tags": ["Przystanki"],
-      "dev": true,
-      "obsolete": "2026-11-27"
-    },
-    {
-      "id": "bike-rides",
-      "name": "Przejazdy rowerem zawsze widoczne",
-      "tags": ["Rower", "Mapa"],
-      "dev": true,
-      "obsolete": "2026-11-15"
-    },
-    {
-      "id": "car-times",
-      "name": "Godzina dojazdu autem",
-      "description": "Godzina szacowana z odległości w linii prostej i założeń czasowych. Auta wybierane są nią zawsze — przełącznik tylko ją pokazuje.",
-      "tags": ["Traficar", "Czas"],
-      "dev": true,
-      "obsolete": "2026-11-27"
-    },
-    {
       "id": "zone-button",
       "name": "Przycisk strefy oddawania Traficara",
       "description": "Dokłada do warstw 🅿, który trzyma strefę na mapie cały czas. Bez niego strefa pokazuje się po najechaniu na auto.",
       "tags": ["Traficar"],
       "dev": true
-    },
-    {
-      "id": "debug-why",
-      "name": "Dlaczego rower i auto są na mapie",
-      "description": "Dymek roweru i auta mówi dodatkowo, w czym są najlepsze, ile innych je bije i które.",
-      "tags": ["Debug", "Mapa", "Rower", "Traficar"],
-      "dev": true,
-      "obsolete": "2026-11-27"
     },
     {
       "id": "vehicles-direction",
@@ -222,55 +117,6 @@
       "name": "Mapa po wyszukaniu",
       "description": "Jak mapa ustawia się, gdy narysuje nowe wyszukiwanie.",
       "tags": ["Mapa"]
-    },
-    {
-      "id": "dot-size",
-      "name": "Wielkość kropek",
-      "tags": ["Wygląd mapy"],
-      "dev": true,
-      "obsolete": "2026-11-15"
-    },
-    {
-      "id": "look-weight",
-      "name": "Grubość linii",
-      "tags": ["Wygląd mapy"],
-      "dev": true,
-      "obsolete": "2026-11-15"
-    },
-    {
-      "id": "look-dim",
-      "name": "Przygaszenie przy wybranej trasie",
-      "tags": ["Wygląd mapy"],
-      "dev": true,
-      "obsolete": "2026-11-15"
-    },
-    {
-      "id": "look-label-step",
-      "name": "Odstęp grupek numerów",
-      "tags": ["Wygląd mapy"],
-      "dev": true,
-      "obsolete": "2026-11-15"
-    },
-    {
-      "id": "look-label-size",
-      "name": "Wielkość numerów",
-      "tags": ["Wygląd mapy"],
-      "dev": true,
-      "obsolete": "2026-11-15"
-    },
-    {
-      "id": "look-label-op",
-      "name": "Krycie numerów",
-      "tags": ["Wygląd mapy"],
-      "dev": true,
-      "obsolete": "2026-11-15"
-    },
-    {
-      "id": "look-dump",
-      "name": "Wartości do wpisania",
-      "tags": ["Wygląd mapy"],
-      "dev": true,
-      "obsolete": "2026-11-15"
     },
     {
       "id": "sound-level",
@@ -310,13 +156,6 @@
       "dev": true
     },
     {
-      "id": "sw-check",
-      "name": "Wersja aplikacji",
-      "tags": [],
-      "dev": true,
-      "obsolete": "2026-11-27"
-    },
-    {
       "id": "transfer-gain",
       "name": "Ile musi oszczędzić przesiadka",
       "description": "Lista proponuje przesiadkę jako pierwszą dopiero, gdy oszczędza co najmniej tyle minut względem jazdy tym samym pojazdem.",
@@ -329,20 +168,6 @@
       "description": "Gdy kurs jest według rozkładu przy wybranym przystanku o więcej minut wcześniej albo później niż teraz, pojazd jedzie na mapie od teraz, a reszta zostaje przy rozkładzie. Do tylu minut liczymy wprost z rozkładu.",
       "tags": ["Jestem w pojeździe", "Czas"],
       "dev": true
-    },
-    {
-      "id": "walking",
-      "name": "Chodzenie pieszo",
-      "tags": ["Mapa", "Chodzenie"],
-      "dev": true,
-      "obsolete": "2026-11-15"
-    },
-    {
-      "id": "headline-map-range",
-      "name": "Pokaż zakres mapy na pasku",
-      "tags": ["Mapa"],
-      "dev": true,
-      "obsolete": "2026-11-15"
     },
     {
       "id": "walk-time",
