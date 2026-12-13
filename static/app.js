@@ -961,7 +961,8 @@ const BIKES_REFRESH_MS = 60000;   // tyle deklaruje kanał WRM (`ttl`)
 // dalej (stara pamięć `bikes`). Pojazdy na żywo zostają zgaszone jak dotąd.
 let carsOn = uiState.carsOn !== false;
 // Pociągi jak auta: domyślnie są, a zgaszone znikają i z trasy, i z mapy.
-let trainsOn = uiState.trainsOn !== false;
+let trainsPref = uiState.trainsOn !== false;
+let trainsOn = trainsPref;
 // Rodzaj roweru ma własny przycisk w pasku (zgłoszenie #147). Warstwa świeci,
 // gdy świeci choć jeden z nich - dwa zgaszone znaczą dokładnie to, co dawniej
 // zgaszone „Rowery". Kto miał zapamiętany stary włącznik, dostaje oba w jego
@@ -1120,12 +1121,18 @@ function setCarsOn(on) {
     replanInPlace();
 }
 
-function setTrainsOn(on) {
-    trainsOn = on;
-    saveUiState({trainsOn: on});
-    paintLayerButton(trainsToggle, on);
+function paintTrains(hidden = $('hide-trains').checked) {
+    if (trainsToggle) trainsToggle.hidden = hidden;
+    trainsOn = !hidden && trainsPref;
+    paintLayerButton(trainsToggle, trainsOn);
     paintTrainStops();
     placeStopNames();
+}
+
+function setTrainsOn(on) {
+    trainsPref = on;
+    saveUiState({trainsOn: on});
+    paintTrains();
     replanInPlace();
 }
 
@@ -1173,7 +1180,7 @@ function setBikesOn(on) {
 }
 
 if (trainsToggle) {
-    trainsToggle.addEventListener('click', () => setTrainsOn(!trainsOn));
+    trainsToggle.addEventListener('click', () => setTrainsOn(!trainsPref));
     paintLayerButton(trainsToggle, trainsOn);
 }
 
@@ -9191,6 +9198,8 @@ const SETTING_EFFECTS = {
     'walk-time': {react: () => { applyDotOpts(); if (lastSchemeData) renderScheme(lastSchemeData); }},
     'line-colors': {react: repaintLineColors},
     'bikes-merged': {paint: () => paintBikeButtons()},
+    'hide-trains': {paint: paintTrains, react: () => { if (trainsPref) replanInPlace(); }},
+    'hide-swap': {paint: on => { $('swap').hidden = on; }},
     'start-mode-switch': {paint: showStartMode},
     'routes-on': {paint: showRoutes, react: on => {
         // Ostatnia odpowiedź przyszła bez listy - po włączeniu trzeba ją doliczyć,
@@ -9326,6 +9335,7 @@ for (const type of ['input', 'change']) {
         paintSettingOutput(info);
         if (type !== (info.kind === 'range' ? 'input' : 'change')) return;
         const effect = SETTING_EFFECTS[info.id];
+        if (effect && effect.paint) effect.paint(value);
         if (effect && effect.react) effect.react(value);
     }, true);   // faza przechwytywania: działa też dla zdarzeń, które nie bąblują
 }
