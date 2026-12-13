@@ -79,13 +79,7 @@ are not "one of them is redundant"; they are "take whichever comes first".
 At the target, trips group by `(minute of arrival, minute of departure,
 number of vehicles)`.
 
-**On board a vehicle** (`seated`, see `onboard.py`) the origin is the next
-stop and the clock starts when the vehicle leaves it. Staying in that
-vehicle needs no buffer; any other vehicle from that stop is a transfer and
-gets the buffer — the same rule as `_board_buffer` in the ordinary scan.
-The vehicle you sit in counts as one of the trip's vehicles, so getting
-off and switching is two. Every trip leaves at that same second: the
-passenger is already travelling, so a later "departure" is worth nothing.
+**On board a vehicle** (`seated`, see `onboard.py` and `moves.py`) the map starts one step later: the vehicle the passenger is already sitting in is the trunk from the next stop onwards (drawn up to the furthest alighting stop among the shown options, and not further if the vehicle moves away from the target), and transfers, walks, bikes and Traficar branch off its stops under the same move rules as ordinary onward options. Staying in that vehicle needs no buffer and counts as zero transfers; getting off at the next stop and boarding another vehicle is a transfer with the one-minute buffer (`_board_buffer`), the transfer penalty (`TRANSFER_GAIN_SEC`), a distinct move signature `((next_place, next_place), ...)` so it never merges with staying on board, and actual walk time rather than waiting time at the stop. Every trip leaves at that same second: the passenger is already travelling, so a later "departure" is worth nothing.
 
 ## Step 3 — Line-number variants (`_fill_variants`)
 

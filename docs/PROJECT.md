@@ -791,26 +791,28 @@ trzy pola: linia, kierunek z czoła pojazdu i przystanek, który ma się przed
 sobą (kierunek i przystanek z list — treść jest skończona i znana, a wpisywanie
 nazwy w jadącym autobusie to proszenie się o literówkę).
 
-Cała sztuczka jest w jednym zdaniu: **z pokładu podróż zaczyna się na NASTĘPNYM
-przystanku, w chwili, gdy pojazd z niego rusza**. Wszystko, co pasażer może
-zrobić, zaczyna się właśnie tam i wtedy — zostać w pojeździe (dla skanu:
-wsiadanie w ten sam kurs na tym przystanku, z zerowym czekaniem),
-wysiąść i przesiąść się (wsiadanie w inny kurs stamtąd), wysiąść i pójść
-pieszo, po rower albo do auta (zwykłe przejście stamtąd). `plan_flow` dostaje
-słupek i sekundę jak przy każdym innym wyszukiwaniu, więc WRM, Traficar, kolej
-i mapa przepływów działają tu tak samo jak wszędzie indziej.
+Podróż z pokładu zaczyna się o jeden krok później niż ze stania na przystanku:
+pierwszy ruch jest już wybrany, bo to pojazd, w którym pasażer siedzi. Od
+**NASTĘPNEGO przystanku** (w chwili, gdy pojazd z niego rusza) ten pojazd jest
+**pniem mapy i schematu**, rysowanym do najdalszego przystanku, na którym
+pasażer z niego wysiada w którejś z narysowanych możliwości (także przy celu,
+gdy jazda dalej do celu jest jedną z nich; gdy pojazd dalej oddala się od celu,
+dalej się nie rysuje). Z jego przystanków — w tym z najbliższego — wyrastają
+odgałęzienia: wysiadka i przesiadka w inny pojazd, dojście pieszo, rower albo
+Traficar.
 
-Jedna różnica wobec stania na przystanku (zgłoszenie #67): na ten przystanek
-się PRZYJEŻDŻA. Dalsza jazda naszym kursem nie wymaga zapasu, ale każdy inny
-pojazd to już przesiadka — dostaje minutę bufora (`TRANSFER_SEC`, reguła
-w `planner._board_buffer`, ta sama w skanie, w mapie i przy wyborze miejsca
-wsiadania), a w liście propozycji liczy się jako przesiadka, więc musi się
-opłacić (`TRANSFER_GAIN_SEC`), żeby wyprzedzić jazdę dalej.
-
-Mapa przepływów jest tu tą samą mapą z ruchów co wszędzie: dalsza jazda tym samym pojazdem i przesiadki po drodze. Dwie rzeczy liczą się inaczej: pojazd, w którym się
-siedzi, jest jednym z pojazdów podróży (wysiadka i przesiadka to dwa), a
-godzina wyjścia nie jest wartością — pasażer już jedzie, więc każda podróż
-wychodzi o tej samej sekundzie i rozstrzyga sam przyjazd.
+Odgałęzienia obowiązują te same zasady co dalsze możliwości po ruchu przy
+zwykłym wyszukiwaniu (`moves.py`): ten sam zapas na przesiadkę (`TRANSFER_SEC`,
+reguła w `planner._board_buffer`), ta sama kara za przesiadkę
+(`TRANSFER_GAIN_SEC`), to samo okno „w granicach rozsądku” i te same reguły
+czytelności. Jazda dalej tym samym pojazdem nie jest przesiadką, a każda
+wysiadka i przesiadka (także od razu na najbliższym przystanku) liczy pojazd
+pasażera jako pierwszy pojazd podróży — dzięki temu nie zderza się z dalszą
+jazdą tym samym kursem, czekanie na przesiadkę nie liczy się jako marsz, a
+wyraźnie szybsze przesiadki z najbliższego przystanku wciąż mogą zdominować
+jazdę dalej, gdy ma to sens. Godzina wyjścia nie jest wartością: pasażer już
+jedzie, więc każda podróż rusza o tej samej sekundzie i rozstrzyga przyjazd
+oraz liczba przesiadek.
 
 Zostają więc trzy rzeczy do zrobienia:
 
@@ -831,8 +833,9 @@ Zostają więc trzy rzeczy do zrobienia:
    strony; suwak w ⚙, sekcja „Jestem w pojeździe"), pojazd jedzie od teraz:
    cały jego dalszy kurs przesuwa się o różnicę (`late_sec`), z tymi samymi
    odstępami między przystankami, a wszystkie inne pojazdy zostają przy
-   rozkładzie. Plan dostaje na to kopię dnia z tym jednym kursem przesuniętym
-   (`gtfs.with_shifted_trip`). Rozkładowy egzemplarz kursu z niej znika: to
+   rozkładzie. Plan i tablica przystanku (`/api/timetable`) dostają na to tę
+   samą kopię dnia z tym jednym kursem przesuniętym (`planner._onboard_day` →
+   `gtfs.with_shifted_trip`). Rozkładowy egzemplarz kursu z niej znika: to
    ten sam pojazd, a przesiadka w niego „o czasie" dalej na trasie byłaby
    przesiadką w pojazd, którego tam wtedy nie będzie. Indeksów dnia kopia nie
    buduje od nowa (`gtfs._ShiftedTripIndex`), więc kosztuje pojedyncze
@@ -882,7 +885,7 @@ przełącznik, nie wybór pojazdu).
 
 ### Mapa przepływów (`plan_flow`, ruchy z `moves.py`)
 
-Mapa rysuje kilka sensownych **ruchów** od startu do celu (`planner._moves_map`, sam wybór w `moves.py`), także przy starcie z pokładu pojazdu. Pasażer nie wybiera między liniami ani odjazdami, tylko między ruchami „stąd wsiadam i dojeżdżam tam”: pięć autobusów tą samą drogą to jeden ruch, a dwa przystanki obok siebie to dwa ruchy. Podróże przychodzą z wyszukiwania z wartości podróży (`_value_journeys` z wariantami numerów linii), od dwóch minut przed pytaną godziną (pojazd sprzed chwili mógł się spóźnić) i z dojściem ze startu i do celu do 1,5 km (`MOVES_WALK_M`), bo o tym, czy marsz się opłaca, rozstrzygają jego minuty w koszcie podróży. Ruch to wszystkie podróże o tym samym ciągu par (miejsce wsiadania, miejsce wysiadania). `moves.choose` przesiewa je kolejnymi krokami z listy `moves.STEPS` (jeden krok = jedna heurystyka użytkownika; koszt podróży = przyjazd plus `TRANSFER_GAIN_SEC` za każdą przesiadkę): tylko podróże najwyżej 20 minut droższe od najlepszej, na którą da się zdążyć; te same pojazdy z innym miejscem przesiadki to jedna podróż; jeden egzemplarz na odjazd pierwszego pojazdu; ruch zostaje, gdy żaden inny nie bije go wyraźnie (o 5 minut albo o przesiadkę), nie będąc gorszym w przyjeździe, wyjściu ani liczbie pojazdów; przesiadka na styk dostaje obok wariant z tym samym pojazdem jadącym dalej; a gdy wszystko jest na styk, dochodzi najlepszy ruch z zapasem. Gdy żaden pokazany ruch nie ma zapasu, wyszukiwanie idzie jeszcze raz w dwa razy szerszym oknie. Pierwszy widok (`moves.readable`) to najszybsza podróż z paska nad mapą i najwyżej dwa kolejne, naprawdę różne ruchy (`READABLE_MOVES` = 3): żaden pojazd nie mija miejsca przesiadki innego pokazanego ruchu i dwa ruchy nie przesiadają się w tym samym miejscu; ostatnie miejsce dostaje ruch, który pozwala wyjść wyraźnie później niż pozostałe, jeśli taki jest. Ruchy z dojściem 15 minut albo dłuższym na którymś końcu nie są rysowane (chyba że wszystkie je mają); reszta jest pod kliknięciem w przystanek (tablica odjazdów). Każdy ruch rysuje się jako pierwszy egzemplarz plus gałęzie, czyli inne dojścia do tego samego ostatniego pojazdu (`moves.add_branches`), a dalej idzie wspólna maszyneria: kawałki, prawdziwa geometria ulic, grupki numerów, kropki przesiadek (`_finalize_segments` i dalej). Mapa nie ma progu gęstości ani „Pokaż więcej”. Rower miejski i Traficar ocenia się na tych samych zasadach, jako osobne opcje obok komunikacji: rower tam, gdzie zastępuje czekanie albo przesiadkę (`_bike_moves`), auto tylko wtedy, gdy jest związane z pokazaną podróżą. Schemat obok mapy (ustawienie „Schemat obok mapy”) rysuje się z tych samych ruchów. Szczegóły: [ROUTING_ALGORITHM.md](ROUTING_ALGORITHM.md).
+Mapa rysuje kilka sensownych **ruchów** od startu do celu (`planner._moves_map`, sam wybór w `moves.py`), także przy starcie z pokładu pojazdu — tam pierwszym ruchem (pniem mapy i schematu od najbliższego przystanku do najdalszej wysiadki) jest pojazd pasażera, a odgałęzienia z jego przystanków przechodzą te same kroki wyboru co dalsze możliwości po ruchu. Pasażer nie wybiera między liniami ani odjazdami, tylko między ruchami „stąd wsiadam i dojeżdżam tam”: pięć autobusów tą samą drogą to jeden ruch, a dwa przystanki obok siebie to dwa ruchy. Podróże przychodzą z wyszukiwania z wartości podróży (`_value_journeys` z wariantami numerów linii), od dwóch minut przed pytaną godziną (pojazd sprzed chwili mógł się spóźnić) i z dojściem ze startu i do celu do 1,5 km (`MOVES_WALK_M`), bo o tym, czy marsz się opłaca, rozstrzygają jego minuty w koszcie podróży. Ruch to wszystkie podróże o tym samym ciągu par (miejsce wsiadania, miejsce wysiadania). `moves.choose` przesiewa je kolejnymi krokami z listy `moves.STEPS` (jeden krok = jedna heurystyka użytkownika; koszt podróży = przyjazd plus `TRANSFER_GAIN_SEC` za każdą przesiadkę): tylko podróże najwyżej 20 minut droższe od najlepszej, na którą da się zdążyć; te same pojazdy z innym miejscem przesiadki to jedna podróż; jeden egzemplarz na odjazd pierwszego pojazdu; ruch zostaje, gdy żaden inny nie bije go wyraźnie (o 5 minut albo o przesiadkę), nie będąc gorszym w przyjeździe, wyjściu ani liczbie pojazdów; przesiadka na styk dostaje obok wariant z tym samym pojazdem jadącym dalej; a gdy wszystko jest na styk, dochodzi najlepszy ruch z zapasem. Gdy żaden pokazany ruch nie ma zapasu, wyszukiwanie idzie jeszcze raz w dwa razy szerszym oknie. Pierwszy widok (`moves.readable`) to najszybsza podróż z paska nad mapą i najwyżej dwa kolejne, naprawdę różne ruchy (`READABLE_MOVES` = 3): żaden pojazd nie mija miejsca przesiadki innego pokazanego ruchu i dwa ruchy nie przesiadają się w tym samym miejscu; ostatnie miejsce dostaje ruch, który pozwala wyjść wyraźnie później niż pozostałe, jeśli taki jest. Ruchy z dojściem 15 minut albo dłuższym na którymś końcu nie są rysowane (chyba że wszystkie je mają); reszta jest pod kliknięciem w przystanek (tablica odjazdów). Każdy ruch rysuje się jako pierwszy egzemplarz plus gałęzie, czyli inne dojścia do tego samego ostatniego pojazdu (`moves.add_branches`), a dalej idzie wspólna maszyneria: kawałki, prawdziwa geometria ulic, grupki numerów, kropki przesiadek (`_finalize_segments` i dalej). Mapa nie ma progu gęstości ani „Pokaż więcej”. Rower miejski i Traficar ocenia się na tych samych zasadach, jako osobne opcje obok komunikacji: rower tam, gdzie zastępuje czekanie albo przesiadkę (`_bike_moves`), auto tylko wtedy, gdy jest związane z pokazaną podróżą. Schemat obok mapy (ustawienie „Schemat obok mapy”) rysuje się z tych samych ruchów. Szczegóły: [ROUTING_ALGORITHM.md](ROUTING_ALGORITHM.md).
 
 Gdy ruchy nie znajdą niczego, wyszukiwanie odpowiada zwykłym błędem „Nie znaleziono połączenia” — zapasowej mapy już nie ma (dawna mapa z wartości podróży, `_value_map`, została usunięta). „Dowolna stacja w mieście” (np. „WROCŁAW -” ze słownika PKP) celowo nie jest obsługiwana: podpowiedzi jej nie proponują, a wpisana jest nieznaną nazwą jak każda inna.
 
