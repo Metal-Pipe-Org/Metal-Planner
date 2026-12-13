@@ -146,6 +146,9 @@ def _wyszukaj(przegladarka, adres, ekran):
     page.route("**/tile.openstreetmap.org/**", lambda route: route.abort())
     page.goto(adres)
     page.wait_for_selector("#start")
+    # Schemat (domyślnie włączony) zasłania część mapy, a tu liczy się
+    # samo stukanie w nią.
+    page.evaluate("document.getElementById('scheme-on').checked = false")
     page.fill("#time", "12:00")
     _wybierz(page, "#start", TRASA[0])
     _wybierz(page, "#end", TRASA[1])

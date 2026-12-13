@@ -772,7 +772,7 @@
         </label>
     {# Przycisk na mapie i wygląd na telefonie przyjdą osobno; na razie tylko tutaj. #}
     <label class="dev-check{{ dev('scheme-on') }} set-row" {{ attrs('scheme-on') }}>
-            <input type="checkbox" id="scheme-on"> {{ name('scheme-on') }} {{ info('scheme-on') }}
+            <input type="checkbox" id="scheme-on" checked> {{ name('scheme-on') }} {{ info('scheme-on') }}
         </label>
     <label class="dev-check{{ dev('tt-past') }} set-row" {{ attrs('tt-past') }}>
             <input type="checkbox" id="tt-past"> {{ name('tt-past') }} {{ info('tt-past') }}
@@ -1149,10 +1149,14 @@
 <div id="map-dock">
 
     {#
-      Schemat blokowy znalezionych tras obok mapy - ustawienie „Schemat obok
-      mapy” (patrz renderScheme w app.js). Bez niego zostaje schowany i pusty.
+      Schemat blokowy znalezionych tras obok mapy - ustawienie „Schemat”
+      (patrz renderScheme w app.js). Bez niego zostaje schowany i pusty.
     #}
     <div id="scheme-panel" class="scheme-panel" hidden>
+        {# Uchwyt rozmiaru w lewym górnym rogu: panel stoi w prawym dolnym,
+           więc rośnie w górę i w lewo (patrz applySchemeSize w app.js). #}
+        <div id="scheme-resize" class="scheme-resize"
+             title="Przeciągnij, żeby zmienić rozmiar schematu"></div>
         <div class="scheme-head">
             <h2>Schemat</h2>
             <button id="scheme-fit" class="icon-button" type="button"

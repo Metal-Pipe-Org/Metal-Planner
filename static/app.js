@@ -5791,7 +5791,7 @@ function renderPlan(data, refit) {
 
 // ------------------------------------------- schemat obok mapy (#367) --
 //
-// Ta sama mapa zdjęta z geografii (za ustawieniem „Schemat obok mapy”) - te
+// Ta sama mapa zdjęta z geografii (za ustawieniem „Schemat”) - te
 // same kropki przesiadek, start na górze, cel na dole, jedna linia to jedna
 // jazda od wsiadania do wysiadania. Graf składa serwer (pole `scheme`, patrz
 // planner._scheme), bo tylko on wie, gdzie podróże z mapy wysiadają i dokąd
@@ -5800,6 +5800,12 @@ function renderPlan(data, refit) {
 let lastSchemeData = null;
 let schemeLast = null;
 let schemeCollapsed = !!uiState.schemeCollapsed;
+// Szerokość panelu i wysokość okna z rysunkiem ustawione uchwytem w rogu
+// (px); null - rozmiar z reguły w style.css.
+let schemeSize = uiState.schemeSize || null;
+// Niższy rysunek robi się szparą (najmniejsza szerokość stoi w style.css).
+const SCHEME_MIN_H = 180;
+const SCHEME_EDGE = 16;       // odstęp od brzegu ekranu, jak right/bottom panelu
 // Przybliżenie i przesunięcie rysunku w panelu: rysunek
 // bywa kilka razy szerszy niż panel, więc trzeba go dać obejrzeć z bliska.
 const schemeView = {scale: 1, x: 0, y: 0};
@@ -7089,14 +7095,68 @@ function setSchemeCollapsed(collapsed) {
 
 setSchemeCollapsed(schemeCollapsed);
 
-/** Ile miejsca po prawej zabiera schemat na szerokim ekranie - ta sama
-    szerokość co .scheme-panel w style.css: min(560px, 45vw) i 16 px od
-    brzegu. Liczona z reguły, a nie z panelu, bo przy pierwszym wyszukaniu
-    mapa kadruje się, zanim schemat zdąży się pokazać. */
+/** Ile miejsca po prawej zabiera schemat na szerokim ekranie: szerokość
+    z reguł .scheme-panel w style.css i 16 px od brzegu. Liczona z reguł,
+    a nie z wymiarów panelu, bo przy pierwszym wyszukaniu mapa kadruje się,
+    zanim schemat zdąży się pokazać - a styl schowanego panelu i tak zna
+    jego szerokość. */
 function schemeInset() {
-    if (!setting('scheme-on') || $('scheme-panel').classList.contains('collapsed')) return 0;
-    return Math.min(560, innerWidth * 0.45) + 16;
+    const panel = $('scheme-panel');
+    if (!setting('scheme-on') || panel.classList.contains('collapsed')) return 0;
+    const style = getComputedStyle(panel);
+    const width = Math.min(parseFloat(style.width), parseFloat(style.maxWidth));
+    return Math.max(parseFloat(style.minWidth), width) + SCHEME_EDGE;
 }
+
+function applySchemeSize() {
+    if (!schemeSize) return;
+    const panel = $('scheme-panel');
+    panel.style.setProperty('--scheme-w', `${schemeSize.w}px`);
+    panel.style.setProperty('--scheme-h', `${schemeSize.h}px`);
+}
+
+applySchemeSize();
+
+// Uchwyt w lewym górnym rogu: prawy dolny róg panelu stoi w miejscu, więc
+// przesunięcie kursora w lewo i w górę to tyle samo szerokości i wysokości.
+(() => {
+    const handle = $('scheme-resize');
+    const panel = $('scheme-panel');
+    const viewport = $('scheme-viewport');
+    let start = null;
+    handle.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        const rect = panel.getBoundingClientRect();
+        // Granice szerokości i wysokości panelu stoją w style.css - tam
+        // pilnują ich też przy zmianie okna i pokazaniu formularza.
+        const style = getComputedStyle(panel);
+        start = {
+            x: e.clientX, y: e.clientY, w: rect.width, h: viewport.clientHeight,
+            minW: parseFloat(style.minWidth),
+            maxW: parseFloat(style.maxWidth),
+            maxH: parseFloat(style.maxHeight) - (rect.height - viewport.clientHeight),
+        };
+        handle.setPointerCapture(e.pointerId);
+        hideSchemeTip();
+    });
+    handle.addEventListener('pointermove', e => {
+        if (!start) return;
+        const clamp = (value, max, min) => Math.round(Math.max(min, Math.min(max, value)));
+        schemeSize = {
+            w: clamp(start.w + start.x - e.clientX, start.maxW, start.minW),
+            h: clamp(start.h + start.y - e.clientY, start.maxH, SCHEME_MIN_H),
+        };
+        applySchemeSize();
+    });
+    const release = () => {
+        if (!start) return;
+        start = null;
+        saveUiState({schemeSize});
+        fitScheme();
+    };
+    handle.addEventListener('pointerup', release);
+    handle.addEventListener('pointercancel', release);
+})();
 
 $('scheme-toggle').addEventListener('click', () => {
     setSchemeCollapsed(!schemeCollapsed);
