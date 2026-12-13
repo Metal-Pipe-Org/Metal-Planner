@@ -34,6 +34,7 @@ from zoneinfo import ZoneInfo
 
 import gtfs
 import serverlog
+import warmup
 
 VEHICLES_URL = "https://mpk.wroc.pl/bus_position"
 
@@ -120,7 +121,18 @@ def get_vehicles():
     """Aktualne pozycje pojazdów, z krótkim cache (CACHE_SEC) - patrz docstring
     modułu. Rzuca wyjątkiem sieciowym (OSError, w tym urllib.error.URLError
     i timeout) albo gtfs.FileNotFoundError (brak bazy rozkładów) - kto woła,
-    łapie i zamienia na odpowiedź błędu (patrz routes.api_vehicles)."""
+    łapie i zamienia na odpowiedź błędu (patrz routes.api_vehicles).
+
+    Z wyszukiwania (warmup.no_waiting) nie czeka: zwraca ostatnią znaną listę
+    bez blokowania na zamku i uruchamia odświeżenie w tle (tak jak bikes.py
+    i traficar.py)."""
+    if not warmup.waiting_allowed():
+        cached = _cache["vehicles"]
+        if cached is None or time.monotonic() - _cache["at"] >= CACHE_SEC:
+            warmup.refresh_in_background("vehicles", get_vehicles)
+        if cached is None:
+            raise OSError("pozycje pojazdów jeszcze się pobierają")
+        return cached
     with _lock:
         if _cache["vehicles"] is not None and time.monotonic() - _cache["at"] < CACHE_SEC:
             return _cache["vehicles"]
