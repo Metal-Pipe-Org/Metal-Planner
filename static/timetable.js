@@ -293,6 +293,38 @@ window.timetableMode = {
         return data !== null;
     },
 
+    /** Stan otwartego rozkładu do formularza uwag (zgłoszenie #581). */
+    snapshot() {
+        if (!active()) return null;
+        if (!data) return {kind: 'empty', query: queryInput.value.trim()};
+        if (kind === 'line') {
+            const variant = variantOf();
+            return {
+                kind: 'line',
+                line: data.num || '',
+                mode: data.mode || '',
+                variant: variant ? variant.headsign : '',
+            };
+        }
+        const point = pickedPoint !== null
+            ? stopPoints().find(p => p.id === pickedPoint) : null;
+        const allLines = data.lines || [];
+        const pickedNums = picked.size < allLines.length
+            ? [...new Set(allLines.filter(l => picked.has(lineKey(l))).map(l => l.num))]
+            : null;
+        const dep = openDep !== null && data.departures ? data.departures[openDep] : null;
+        const depLine = dep && data.lines ? data.lines[dep.line] : null;
+        return {
+            kind: 'stop',
+            stop: data.stop || queryInput.value.trim(),
+            point: point ? pointDirs(point) : '',
+            board_mode: boardMode,
+            lines: pickedNums,
+            open_departure: dep && depLine
+                ? `${depLine.num} → ${depLine.headsign} (${dep.t})` : '',
+        };
+    },
+
     pickStop(name) {
         if (!active() || !name) return false;
         queryInput.value = name;
