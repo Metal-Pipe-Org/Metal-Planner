@@ -317,13 +317,6 @@
       "obsolete": "2026-11-27"
     },
     {
-      "id": "transfer-gain",
-      "name": "Ile musi oszczędzić przesiadka",
-      "description": "Lista proponuje przesiadkę jako pierwszą dopiero, gdy oszczędza co najmniej tyle minut względem jazdy tym samym pojazdem.",
-      "tags": ["Propozycje tras", "Czas"],
-      "dev": true
-    },
-    {
       "id": "onboard-slack",
       "name": "Tryb względny od",
       "description": "Gdy kurs jest według rozkładu przy wybranym przystanku o więcej minut wcześniej albo później niż teraz, pojazd jedzie na mapie od teraz, a reszta zostaje przy rozkładzie. Do tylu minut liczymy wprost z rozkładu.",

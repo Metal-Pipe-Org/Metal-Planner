@@ -502,10 +502,9 @@ wystarczy, by policzyć najwcześniejszy przyjazd wszędzie:
   staje jej wariant **bez tej przesiadki** (`_seated_legs`; na celu relacji
   liczy się też inny słupek tego samego przystanku — nocne linie zjeżdżają
   na różne perony jednego dworca). Obie opcje idą na listę propozycji;
-  `TRANSFER_GAIN_SEC` (domyślnie 10 min, suwak w panelu ⚙) rozstrzyga
+  `TRANSFER_GAIN_SEC` (10 min) rozstrzyga
   wyłącznie, która jest **proponowana jako najlepsza** — przesiadka musi
-  tyle oszczędzić, żeby wyprzedzić jazdę bez niej. Nic nie znika: przy
-  progu 0 kolejność wraca do samego przyjazdu. Okno czasowe mapy jest
+  tyle oszczędzić, żeby wyprzedzić jazdę bez niej. Nic nie znika. Okno czasowe mapy jest
   nietknięte, `best_arr` zostaje najwcześniejszym możliwym przyjazdem;
 - trasę odtwarzamy wstecz po zapisanych wskaźnikach (które połączenie
   poprawiło który przystanek).

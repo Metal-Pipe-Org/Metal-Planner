@@ -1081,13 +1081,6 @@
         <p class="field-hint" id="sw-status" role="status"></p>
     </div>
 
-    <div class="field{{ dev('transfer-gain') }} set-row" {{ attrs('transfer-gain') }}>
-        <label for="transfer-gain">
-            {{ name('transfer-gain') }} <output id="transfer-gain-value">10</output> min {{ info('transfer-gain') }}
-        </label>
-        <input type="range" id="transfer-gain" min="0" max="30" step="1" value="10">
-    </div>
-
 {# Tryb względny przy starcie z pokładu (#231, patrz onboard.find_ride). #}
     <div class="field{{ dev('onboard-slack') }} set-row" {{ attrs('onboard-slack') }}>
         <label for="onboard-slack">
